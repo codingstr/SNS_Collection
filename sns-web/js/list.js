@@ -51,10 +51,13 @@ function ytLenBar(key) {
 const headActs = (...nodes) => el("span", { class: "sh-acts" }, nodes.filter(Boolean));
 // 쇼츠 카드 오른쪽 아래의 쇼츠 아이콘
 const SHORTS_SVG = '<svg viewBox="0 0 24 24" aria-hidden="true"><path fill="#ff0033" fill-rule="evenodd" d="M17.77 10.32c-.77-.32-1.2-.5-1.2-.5L18 9.06c1.84-.96 2.53-3.23 1.56-5.06s-3.24-2.53-5.07-1.56L6 6.94c-1.29.68-2.07 2.04-2 3.49.07 1.42.93 2.67 2.22 3.25.03.01 1.2.5 1.2.5L6 14.93c-1.83.97-2.53 3.24-1.56 5.07.97 1.83 3.24 2.53 5.07 1.56l8.5-4.5c1.29-.68 2.06-2.04 1.99-3.49-.07-1.42-.94-2.68-2.23-3.25z"/><path fill="#fff" d="M10 14.65v-5.3L15 12l-5 2.65z"/></svg>';
-// 이 계정(v)으로 이 글을 보여 줄지: 계정에서 끈 유튜브 종류(추적 계정의 ytOff)의 글은 뺍니다(추적 계정 관리의 유튜브 숨김 설정)
-const viaShows = (v, it) => { const t = trackedOf(v); return !(t && t.ytOff && t.ytOff.length && t.ytOff.includes(ytKind(it))); };
+// 이 계정(v)으로 이 글을 홈 전체에 보여 줄지: 보이는 모든 그룹에서 끈 유튜브 종류의 글은 뺍니다(추적 계정 관리의 유튜브 숨김 설정).
+// 그룹 줄 안에서는 그 그룹의 설정만 봅니다(pShows)
+const viaShows = (v, it) => { peopleMap(); const o = _viaOff.get(v); return !(o && o.has(ytKind(it))); };
 // 계정별 기간이 있으면 그 계정의 글은 그 기간으로, 없으면 맨 위 기간으로 거릅니다.
+// 공지 글은 기간과 관계없이 모두 보입니다(공지 그룹의 보기 방식은 hiddenVias·noticeShown이 따로 봄). 서버도 공지 글은 지우지 않음
 const inPeriod = (it) => {
+  if (viasOf(it).some((v) => NOTICE_IDS.has(v))) return true;
   const t = it.via ? trackedOf(it.via) : null;
   const d = (t && t.days) || periodDays;
   return !d || publishedMs(it) >= Date.now() - d * 86400000;
@@ -535,46 +538,75 @@ function enableDrag(box) {
   box.addEventListener("click", (e) => { if (moved) { e.preventDefault(); e.stopPropagation(); moved = false; } }, true);
   box.addEventListener("dragstart", (e) => e.preventDefault());
 }
-// 계정의 그룹들: 한 계정이 여러 그룹에 들 수 있습니다(groups). 예전 저장값은 group 하나. group은 늘 첫 그룹으로 맞춰 둡니다(서버·예전 코드용)
-const groupsOf = (t) => (t && Array.isArray(t.groups) && t.groups.length ? t.groups : t && t.group ? [t.group] : []);
-const withGroups = (t, gs) => { const c = { ...t }; gs = [...new Set(gs.filter(Boolean))]; if (gs.length) { c.groups = gs; c.group = gs[0]; } else { delete c.groups; delete c.group; } return c; };
-const withGroup = (t, g) => withGroups(t, groupsOf(t).concat(g));
-const withoutGroup = (t, g) => withGroups(t, groupsOf(t).filter((x) => x !== g));
-// 사람별 화면에서 한 줄의 이름: 그룹 이름, 그룹이 없으면 "매체 @계정". 여러 그룹에 든 계정은 그룹마다 한 줄(keysOf)
-const personKey = (t) => groupsOf(t)[0] || PLATFORM[t.platform] + " @" + (t.handle || t.channelId || t.resolveUrl || "");
-const keysOf = (t) => (groupsOf(t).length ? groupsOf(t) : [personKey(t)]);
+/* ---------- 그룹 ----------
+   그룹은 계정과 따로 저장합니다(groupList, 서버 groups.py): [{id, name, members: [{id, hidden?, ytOff?}]}]. 맨 앞은 공지 그룹(id "notice", nmode·ntop).
+   - 한 계정이 여러 그룹에 들 수 있고, 숨김(hidden)·유튜브 종류 숨김(ytOff)은 같은 계정이라도 그룹마다 따로입니다.
+   - 가져올 기간(days)은 계정에 하나입니다(든 모든 그룹에서 같음).
+   - 그룹에 들지 않은 계정의 숨김은 계정의 solo({hidden?, ytOff?})에 둡니다.
+   - 계정의 hidden·ytOff는 서버가 계산한 수집 기준 값(어디에서도 안 보이면 hidden)이라 화면은 쓰지 않고, 아래 peopleMap으로 계산합니다.
+   그룹 ID는 바뀌지 않아 이름을 바꿔도 즐겨찾기·사진 고른 것·커뮤니티 기록이 그대로입니다. */
+const NOTICE_GID = "notice";
+const userAccs = () => tracked.filter((t) => t.kind !== "feed" && !isNotice(t));   // 공지 계정을 뺀 사용자의 추적 계정
+const grpOf = (gid) => groupList.find((g) => g.id === gid) || null;
+const grpByName = (name) => groupList.find((g) => g.name === name) || null;
+const grpsOf = (t) => (t ? groupList.filter((g) => g.members.some((m) => m.id === t.id)) : []);
+const groupsOf = (t) => grpsOf(t).map((g) => g.name);   // 계정이 든 그룹 이름(표시·검색용)
+const userGroups = () => groupList.filter((g) => g.id !== NOTICE_GID);
+const memOf = (g, id) => (g && g.members.find((m) => m.id === id)) || null;
+function newGid() { let g; do g = "g" + (Math.random().toString(36).slice(2) + "00000000").slice(0, 8); while (grpOf(g)); return g; }
+// 사람별 화면에서 그룹 없는 계정 하나의 키: "매체 @계정"
+const personKey = (t) => PLATFORM[t.platform] + " @" + (t.handle || t.channelId || t.resolveUrl || "");
 // 이야기 줄·숨김 목록에 쓰는 짧은 이름: 그룹 이름, 그룹이 없으면 "@계정"
 const personLabel = (p) => p.group || (p.accs[0] ? (p.accs[0].handle ? "@" + p.accs[0].handle : p.accs[0].channelId || "") : p.name);
 
 /* ---------- 사람(그룹) ----------
-   같은 그룹 이름을 가진 계정들이 한 사람이고, 그룹이 없는 계정은 그 계정 하나가 한 사람입니다.
-   숨긴 그룹(추적 계정 관리에서 숨김)은 홈 화면과 위쪽 그룹 줄에 나오지 않고, 서버도 수집하지 않습니다.
-   그룹의 모든 계정이 숨김일 때 숨긴 그룹으로 봅니다. 숨기기·보이기는 그룹의 모든 계정에 한꺼번에 적용합니다. */
-let _peopleOf = null, _people = new Map(), _hiddenVias = new Set();
+   그룹 하나가 한 사람이고(키는 그룹 ID), 그룹에 들지 않은 계정은 그 계정 하나가 한 사람입니다(키는 "매체 @계정").
+   p: {name: 키, gid, group: 그룹 이름(그룹 없는 계정은 ""), notice, accs: 모든 계정, allIds, ids: 보이는 계정(숨긴 그룹이면 모든 계정),
+       mem: 계정 ID → 그 그룹에서의 숨김 값, hidden: 모든 계정이 숨김, plats}
+   숨긴 그룹은 홈 화면과 위쪽 그룹 줄에 나오지 않습니다. 서버는 어느 곳에서도 보이지 않는 계정만 모으지 않습니다. */
+let _peopleOf = null, _peopleGrp = null, _people = new Map(), _hiddenVias = new Set(), _viaOff = new Map();
 function peopleMap() {
-  if (_peopleOf !== tracked) {
-    _peopleOf = tracked; _people = new Map(); _hiddenVias = new Set();
-    tracked.filter((t) => t.kind !== "feed").forEach((t) => {
-      keysOf(t).forEach((name) => {
-        if (!_people.has(name)) _people.set(name, { name, group: groupsOf(t).length ? name : "", notice: name === NOTICE_GROUP && isNotice(t), ids: new Set(), plats: new Set(), accs: [] });
-        const p = _people.get(name);
-        p.ids.add(t.id); p.plats.add(t.platform); p.accs.push(t);
+  if (_peopleOf !== tracked || _peopleGrp !== groupList) {
+    _peopleOf = tracked; _peopleGrp = groupList; _people = new Map();
+    const inGroup = new Set();
+    groupList.forEach((g) => {
+      const accs = g.members.map((m) => trackedOf(m.id)).filter((t) => t && t.kind !== "feed");
+      if (!accs.length) return;
+      accs.forEach((t) => inGroup.add(t.id));
+      _people.set(g.id, { name: g.id, gid: g.id, group: g.name, notice: g.id === NOTICE_GID, accs, mem: new Map(g.members.map((m) => [m.id, m])) });
+    });
+    tracked.forEach((t) => {
+      if (t.kind === "feed" || inGroup.has(t.id)) return;
+      const k = personKey(t);
+      if (!_people.has(k)) _people.set(k, { name: k, gid: "", group: "", notice: false, accs: [t], mem: new Map([[t.id, t.solo || {}]]) });
+    });
+    const vis = new Set();
+    _viaOff = new Map();
+    _people.forEach((p) => {
+      p.allIds = new Set(p.accs.map((t) => t.id));
+      const shown = p.accs.filter((t) => !(p.mem.get(t.id) || {}).hidden);
+      p.hidden = !shown.length;
+      p.ids = p.hidden ? p.allIds : new Set(shown.map((t) => t.id));   // 보이는 그룹이면 그 그룹에서 숨긴 계정은 뺌
+      p.plats = new Set((p.hidden ? p.accs : shown).map((t) => t.platform));
+      if (p.hidden) return;
+      shown.forEach((t) => {
+        vis.add(t.id);
+        // 홈 전체에서 이 계정의 끈 유튜브 종류: 보이는 모든 그룹에서 끈 것만(한 곳이라도 켰으면 보임)
+        const off = new Set((p.mem.get(t.id) || {}).ytOff || []), cur = _viaOff.get(t.id);
+        _viaOff.set(t.id, cur ? new Set([...cur].filter((k) => off.has(k))) : off);
       });
     });
-    _people.forEach((p) => {
-      p.hidden = p.accs.every((t) => t.hidden);
-      if (p.hidden) { p.ids.forEach((id) => _hiddenVias.add(id)); return; }
-      // 보이는 그룹 안에서 계정 하나만 숨긴 경우: 그 계정의 글·매체만 홈에서 뺍니다(서버도 그 계정은 모으지 않음)
-      p.accs.forEach((t) => { if (t.hidden) _hiddenVias.add(t.id); });
-      p.plats = new Set(p.accs.filter((t) => !t.hidden).map((t) => t.platform));
-    });
+    _hiddenVias = new Set(tracked.map((t) => t.id).filter((id) => !vis.has(id)));
   }
   return _people;
 }
-// 공지 그룹 설정(공지 계정에 같이 적혀 있음): 보기 방식(off·new·always), 맨 위 표시
+// 이 사람(그룹)의 줄에 이 계정(v)으로 이 글을 보여 줄지: 그 그룹에서 보이는 계정이고, 그 그룹에서 끈 유튜브 종류가 아님
+const pShows = (p, v, it) => p.ids.has(v) && !(((p.mem && p.mem.get(v)) || {}).ytOff || []).includes(ytKind(it));
+const pHas = (p, it) => viasOf(it).some((v) => pShows(p, v, it));
+// 공지 그룹 설정(공지 그룹에 적혀 있음): 보기 방식(off·new·always), 맨 위 표시
 function noticeConf() {
-  const t = tracked.find(isNotice);
-  return { mode: (t && t.nmode) || "off", top: !!(t && t.ntop) };
+  const g = grpOf(NOTICE_GID);
+  return { mode: (g && g.nmode) || "off", top: !!(g && g.ntop) };
 }
 // 공지 그룹을 홈에 보일지: 상시 표시면 늘, '새 공지가 있을 때만'이면 안 읽은 공지 글이 있을 때만(읽으면 숨김)
 function noticeShown() {
@@ -589,7 +621,7 @@ function noticeFirst(arr, isN) {
   const a = arr.filter(isN);
   return a.length ? a.concat(arr.filter((x) => !isN(x))) : arr;
 }
-// 홈에 안 보일 계정: 숨긴 계정 + (지금 안 보일 때) 공지 계정
+// 홈에 안 보일 계정: 어느 곳에서도 보이지 않는 계정 + (지금 안 보일 때) 공지 계정
 function hiddenVias() {
   peopleMap();
   if (noticeShown()) return _hiddenVias;
@@ -602,7 +634,7 @@ function visiblePeople() {
   const nShow = noticeShown();
   return [...peopleMap().values()].filter((p) => !p.hidden && (!p.notice || nShow) && (page !== "fav" || favs.has(p.name)));
 }
-// 위쪽 그룹 줄에서 고른 그룹(이름). 비어 있으면 모든 그룹을 보여 줍니다.
+// 위쪽 그룹 줄에서 고른 사람(키). 비어 있으면 모든 그룹을 보여 줍니다.
 let storySel = new Set();
 // 실제로 적용되는 선택: 고른 그룹 중 지금 화면에 보일 수 있는 것만(숨겼거나 즐겨찾기 화면에서 빠진 그룹은 제외. 고른 기록은 남겨 둠)
 function effSel() {
@@ -610,11 +642,12 @@ function effSel() {
   const vis = new Set(visiblePeople().map((p) => p.name));
   return new Set([...storySel].filter((n) => vis.has(n)));
 }
+const selPeople = () => { const m = peopleMap(); return [...effSel()].map((n) => m.get(n)).filter(Boolean); };
 function selectedVias() {
-  const sel = effSel();
-  if (!sel.size) return null;
-  const out = new Set(), m = peopleMap();
-  sel.forEach((n) => { const p = m.get(n); if (p) p.ids.forEach((id) => out.add(id)); });
+  const ps = selPeople();
+  if (!ps.length) return null;
+  const out = new Set();
+  ps.forEach((p) => p.ids.forEach((id) => out.add(id)));
   return out;
 }
 // 홈에 보일 글: 기간 안 + 숨긴 그룹 제외 + 고른 그룹만(고른 게 있으면)
@@ -634,10 +667,12 @@ function searchPosts(q) {
   return searchMatch(all, q).sort((a, b) => publishedMs(b) - publishedMs(a));
 }
 function homeItems() {
-  const hid = hiddenVias(), sel = selectedVias();
-  return items.filter((it) => inPeriod(it) && viasOf(it).some((v) => !hid.has(v) && (!sel || sel.has(v)) && viaShows(v, it)));
+  const ps = selPeople();
+  if (ps.length) return items.filter((it) => inPeriod(it) && ps.some((p) => pHas(p, it)));
+  const hid = hiddenVias();
+  return items.filter((it) => inPeriod(it) && viasOf(it).some((v) => !hid.has(v) && viaShows(v, it)));
 }
-// 홈에 보일 추적 계정(매체 탭의 계정 목록·그룹 줄에 씀)
+// 홈에 보일 추적 계정
 function homeAccounts() {
   const hid = hiddenVias(), sel = selectedVias();
   return tracked.filter((t) => t.kind !== "feed" && !hid.has(t.id) && (!sel || sel.has(t.id)));
@@ -677,6 +712,16 @@ function pickPicFile(id) {
 let favs = new Set();
 try { favs = new Set(JSON.parse(lsGet("snsFavs", "[]"))); } catch (e) {}
 const saveFavs = () => lsSet("snsFavs", JSON.stringify([...favs]));
+// 예전에 그룹 이름으로 기억한 즐겨찾기·사진 고른 것을 그룹 ID로 옮깁니다(이 브라우저·아이디마다 한 번, 그룹 목록을 처음 받았을 때)
+function migrateGroupKeys() {
+  if (lsGet("snsGidKeys", "") === "1" || !groupList.length) return;
+  const idOf = (n) => (n === NOTICE_GROUP ? NOTICE_GID : (grpByName(n) || {}).id);
+  let ch = false;
+  [...favs].forEach((n) => { const id = idOf(n); if (id && id !== n) { favs.delete(n); favs.add(id); ch = true; } });
+  Object.keys(picPick).forEach((n) => { const id = idOf(n); if (id && id !== n) { picPick[id] = picPick[n]; delete picPick[n]; ch = true; } });
+  if (ch) { saveFavs(); savePics(); }
+  lsSet("snsGidKeys", "1");
+}
 function toggleFav(name) { if (favs.has(name)) favs.delete(name); else favs.add(name); saveFavs(); renderList(); if (window.searchDrop) searchDrop(true); }
 function favStar(name) {
   const on = favs.has(name);
@@ -687,7 +732,7 @@ function favStar(name) {
 const PIC_ORDER = ["youtube", "x", "instagram"];
 // 그룹의 계정(유튜브·X·인스타 순). 보이는 그룹이면 따로 숨긴 계정은 뺍니다. all: 숨긴 계정까지 모두(추적 계정 관리 화면)
 function personAccounts(r, all) {
-  return [...r.ids].map((id) => trackedOf(id)).filter((t) => t && (all || r.hidden || !t.hidden)).sort((a, b) => PIC_ORDER.indexOf(a.platform) - PIC_ORDER.indexOf(b.platform));
+  return [...((all && r.allIds) || r.ids)].map((id) => trackedOf(id)).filter(Boolean).sort((a, b) => PIC_ORDER.indexOf(a.platform) - PIC_ORDER.indexOf(b.platform));
 }
 function picFace(t, name, cls) {
   const src = t && picMap[t.id];
@@ -698,13 +743,14 @@ document.addEventListener("click", (e) => { if (!e.target.closest || !e.target.c
 document.addEventListener("keydown", (e) => { if (e.key === "Escape") closePicMenu(); });
 // 이름 옆 프로필 사진. 누르면 이 사람의 계정 중 어느 사진을 쓸지 고릅니다.
 // 그룹 없는 계정 하나짜리 줄인지(이름은 내부적으로 "매체 @계정"이지만 화면에는 "@계정"과 매체 아이콘으로 보여 줌)
-function soloAcct(r) { const a = r && r.ids ? personAccounts(r) : []; return a.length === 1 && !groupsOf(a[0]).length ? a[0] : null; }
-function dispName(r) { const t = soloAcct(r); return t ? (t.handle ? "@" + t.handle : t.channelId || r.name) : r.name; }
+function soloAcct(r) { const a = r && r.ids && !r.gid ? personAccounts(r) : []; return a.length === 1 ? a[0] : null; }
+// 보여 줄 이름: 그룹 없는 계정은 "@계정", 그룹은 그룹 이름(매체 탭의 줄은 줄 이름 label)
+function dispName(r) { const t = soloAcct(r); return t ? (t.handle ? "@" + t.handle : t.channelId || r.name) : r.label || r.group || r.name; }
 function personAvatar(r) {
   const accs = personAccounts(r);
   const chosen = accs.find((t) => t.platform === picPick[r.name]) || accs.find((t) => picMap[t.id]) || accs[0];
   const solo = soloAcct(r);
-  const b = el("button", { type: "button", class: "pav", title: "프로필 사진 고르기", "aria-label": dispName(r) + " 프로필 사진 고르기" }, [picFace(chosen, solo ? (solo.handle || solo.channelId || r.name) : r.name, "pface")]);
+  const b = el("button", { type: "button", class: "pav", title: "프로필 사진 고르기", "aria-label": dispName(r) + " 프로필 사진 고르기" }, [picFace(chosen, solo ? (solo.handle || solo.channelId || r.name) : dispName(r), "pface")]);
   if (solo && typeof pIcon === "function") b.appendChild(el("span", { class: "pbadge", "aria-hidden": "true" }, [pIcon(solo.platform)]));
   b.addEventListener("click", (ev) => {
     ev.stopPropagation();
@@ -713,7 +759,7 @@ function personAvatar(r) {
     accs.forEach((t) => {
       const row = el("div", { class: "pm-row" + (t === chosen ? " on" : "") });
       const pick = el("button", { type: "button", class: "pm-pick", role: "menuitemradio", "aria-checked": String(t === chosen) }, [
-        picFace(t, r.name, "pface"),
+        picFace(t, dispName(r), "pface"),
         el("span", { class: "pm-t" }, [el("b", { text: PLATFORM[t.platform] }), el("span", { text: t.handle ? "@" + t.handle : "" })]),
       ]);
       pick.addEventListener("click", () => { picPick[r.name] = t.platform; savePics(); closePicMenu(); renderList(); });
@@ -897,7 +943,7 @@ function platFull(r, pp, back, key) {
 let dropFocus = null;   // { q, name, k, st }
 function searchDropBody(q, list, redraw, box) {
   const all = [...peopleMap().values()];
-  const rows = visiblePeople().map((p) => ({ ...p, list: list.filter((it) => viasOf(it).some((v) => p.ids.has(v))) })).filter((r) => r.list.length)
+  const rows = visiblePeople().map((p) => ({ ...p, list: list.filter((it) => pHas(p, it)) })).filter((r) => r.list.length)
     .sort((a, b) => publishedMs(b.list[0]) - publishedMs(a.list[0]));
   const personIds = new Set(); all.forEach((p) => p.ids.forEach((id) => personIds.add(id)));
   const others = list.filter((it) => !viasOf(it).some((v) => personIds.has(v)));
@@ -948,7 +994,7 @@ function renderList() {
     }
     const sel = effSel();
     const prows = (sel.size ? visiblePeople().filter((p) => sel.has(p.name)) : visiblePeople())
-      .map((p) => ({ ...p, list: list.filter((it) => viasOf(it).some((v) => p.ids.has(v))) })).filter((r) => r.list.length)
+      .map((p) => ({ ...p, list: list.filter((it) => pHas(p, it)) })).filter((r) => r.list.length)
       .sort((a, b) => publishedMs(b.list[0]) - publishedMs(a.list[0]));
     sidePeople(prows, sel, "", !!q);   // 검색 중에는 그룹 줄이 없어 이동하지 않음
   }
@@ -959,14 +1005,14 @@ function renderList() {
     const all = [...peopleMap().values()];
     const hint = (text) => { g.appendChild(el("p", { class: "hint", text })); $("empty").hidden = true; };
     if (!all.length && sess && !connected) { hint(loadingText()); return; }   // 저장된 로그인으로 들어온 직후(서버에서 받기 전)
-    if (!all.length) { hint("추적할 계정이 없습니다. 위쪽 검색창에 이름·@아이디·프로필 주소를 넣고 Enter로 계정을 찾아 추가하세요. 같은 사람의 유튜브·X·인스타 계정에 같은 그룹 이름을 주면 여기서 한 사람으로 모아 봅니다."); return; }
+    if (!all.some((p) => !p.notice) && !visiblePeople().length) { hint("추적할 계정이 없습니다. 위쪽 검색창에 이름·@아이디·프로필 주소를 넣고 Enter로 계정을 찾아 추가하세요. 같은 사람의 유튜브·X·인스타 계정에 같은 그룹 이름을 주면 여기서 한 사람으로 모아 봅니다."); return; }
     const vp = visiblePeople();
     if (!vp.length) {
-      hint(page === "fav" ? "즐겨찾기한 사람이 없습니다. 홈의 사람 이름 옆 ☆를 눌러 추가하세요." : "모든 그룹을 숨겼습니다. 추적 계정 관리의 '홈에 보일 그룹'에서 다시 보이게 할 수 있습니다.");
+      hint(page === "fav" ? "즐겨찾기한 사람이 없습니다. 홈의 사람 이름 옆 ☆를 눌러 추가하세요." : "모든 그룹을 숨겼습니다. 추적 계정 관리에서 그룹 카드의 눈 버튼을 누르면 다시 보입니다.");
       return;
     }
     const sel = effSel();
-    const rows = (sel.size ? vp.filter((p) => sel.has(p.name)) : vp).map((p) => ({ ...p, list: list.filter((it) => viasOf(it).some((v) => p.ids.has(v))).sort((a, b) => publishedMs(b) - publishedMs(a)) }));
+    const rows = (sel.size ? vp.filter((p) => sel.has(p.name)) : vp).map((p) => ({ ...p, list: list.filter((it) => pHas(p, it)).sort((a, b) => publishedMs(b) - publishedMs(a)) }));
     rows.sort((a, b) => (b.list[0] ? publishedMs(b.list[0]) : 0) - (a.list[0] ? publishedMs(a.list[0]) : 0));
     rows.splice(0, rows.length, ...noticeFirst(rows, (r) => r.notice));
     // 검색 중에는 어느 그룹에도 속하지 않은 계정(피드 등)의 결과도 '그 밖의 결과'로 함께 보여줍니다(그룹을 골랐으면 그 그룹만).
@@ -1019,21 +1065,19 @@ function renderList() {
   if (!q) {
     // 그룹·계정별: 그룹 이름이 같은 계정은 한 줄로, 그룹 없는 계정은 계정마다 한 줄로 보여줍니다.
     // 매체 탭(유튜브·X·인스타)에서 한 그룹에 그 매체 계정이 여럿이면 계정마다 따로 줄을 둡니다(섞이지 않게).
-    const groups = new Map();
-    const accs = homeAccounts();   // 숨긴 그룹은 빼고, 위쪽에서 그룹을 골랐으면 그 그룹만
-    accs.forEach((t) => {
-      // 매체 탭에서는 그룹의 그 매체 계정이 하나여도 계정마다 줄을 두고 "그룹 · @계정"으로 씁니다. 여러 그룹에 든 계정은 그룹마다
-      const tag = "@" + (t.handle || t.channelId || "");
-      (groupsOf(t).length ? groupsOf(t) : [""]).forEach((g) => {
-        const split = g && activeTab === t.platform;
-        const key = g ? "g:" + g + (split ? "|" + t.id : "") : "a:" + t.id;
-        if (!groups.has(key)) groups.set(key, { key, name: g ? g + (split ? " · " + tag : "") : PLATFORM[t.platform] + " " + tag, person: g || personKey(t), notice: g === NOTICE_GROUP && isNotice(t), ids: new Set(), plats: [] });
-        const gr = groups.get(key);
-        gr.ids.add(t.id);
-        gr.plats.push(PLATFORM[t.platform]);
-      });
+    // 줄: 보이는 그룹마다(여러 그룹에 든 계정은 그룹마다, 그 그룹의 숨김 설정대로), 그룹 없는 계정은 계정마다
+    const sel = effSel();
+    const rows = [];
+    (sel.size ? visiblePeople().filter((p) => sel.has(p.name)) : visiblePeople()).forEach((p) => {
+      const accs = personAccounts(p);
+      const add = (key, label, ids) => rows.push({ key, name: p.name, label, gid: p.gid, group: p.group, person: p.name, notice: p.notice, mem: p.mem, ids, plats: [...new Set(accs.filter((t) => ids.has(t.id)).map((t) => PLATFORM[t.platform]))] });
+      if (!p.gid) { const t = accs[0]; if (t) add("a:" + t.id, PLATFORM[t.platform] + " @" + (t.handle || t.channelId || ""), new Set([t.id])); return; }
+      // 매체 탭에서는 그룹의 그 매체 계정이 하나여도 계정마다 줄을 두고 "그룹 · @계정"으로 씁니다
+      const mine = accs.filter((t) => t.platform === activeTab), rest = accs.filter((t) => t.platform !== activeTab);
+      mine.forEach((t) => add("g:" + p.gid + "|" + t.id, p.group + " · @" + (t.handle || t.channelId || ""), new Set([t.id])));
+      if (rest.length) add("g:" + p.gid, p.group, new Set(rest.map((t) => t.id)));
     });
-    const rows = [...groups.values()].map((gr) => ({ ...gr, list: list.filter((it) => viasOf(it).some((v) => gr.ids.has(v))) }));
+    rows.forEach((r) => { r.list = list.filter((it) => pHas(r, it)); });
     const known = new Set(tracked.map((t) => t.id));
     const rest = list.filter((it) => !viasOf(it).some((v) => known.has(v)));
     if (rest.length) rows.push({ key: "etc", name: "기타", plats: [], ids: new Set(), list: rest });
@@ -1093,7 +1137,7 @@ function renderList() {
   }
   const emptyMsg = q ? "“" + q + "”에 맞는 글이 없습니다. 검색창을 비우면 모든 글이 보입니다."
     : ytBar && ytMode !== "both" ? "이 기간에 모은 유튜브 " + (ytMode === "video" ? "영상" : "게시물") + "이 없습니다."
-    : connected ? (tracked.length ? "이 기간에 모은 글이 없습니다. '지금 최신화'를 눌러 보세요." : "추적할 계정이 없습니다. 위쪽 검색창에 이름·@아이디·프로필 주소를 넣고 Enter로 계정을 찾아 추가하세요.")
+    : connected ? (userAccs().length ? "이 기간에 모은 글이 없습니다. '지금 최신화'를 눌러 보세요." : "추적할 계정이 없습니다. 위쪽 검색창에 이름·@아이디·프로필 주소를 넣고 Enter로 계정을 찾아 추가하세요.")
     : sess ? loadingText()
     : "아직 보여줄 글이 없습니다. 로그인하고 계정을 추가하면 설정한 기간(최대 60일)의 글이 여기에 모입니다.";
   if (ytBar && !list.length) {
@@ -1110,8 +1154,8 @@ function renderList() {
 function paintCheckNow() {
   const b = $("checkNow"), run = !!(checkStatus && checkStatus.running), wait = typeof refreshing !== "undefined" && refreshing;
   b.classList.toggle("busy", run || wait);
-  b.disabled = wait || (!run && tracked.length === 0) || !connected;
-  const t = run ? "수집 중 · 눌러서 멈추기" : tracked.length ? "지금 최신화" : "지금 최신화 (먼저 추적할 계정을 추가하세요)";
+  b.disabled = wait || (!run && !userAccs().length && hiddenVias().size >= tracked.length) || !connected;
+  const t = run ? "수집 중 · 눌러서 멈추기" : userAccs().length ? "지금 최신화" : "지금 최신화 (먼저 추적할 계정을 추가하세요)";
   b.title = t; b.setAttribute("aria-label", t);
 }
 function renderSettings() {
@@ -1152,7 +1196,7 @@ function renderWork() {
       rows.push(["다음 자동 확인", left <= 0 ? "곧" : left + "분 후"]);
     }
     rows.push(["수집한 글", items.length + "건"]);
-    rows.push(["추적 계정", tracked.length + "개"]);
+    rows.push(["추적 계정", userAccs().length + "개"]);
   }
   if (rows.length) w.appendChild(el("dl", { class: "wk-list" }, rows.flatMap(([k, v]) => [el("dt", { text: k }), el("dd", { text: v })])));
   for (const id of ["infoCard", "infoCard2"]) {
@@ -1190,7 +1234,7 @@ async function refreshPics(max = 3) {
     await fetchAvatars();
     const now = Date.now();
     const due = tracked
-      .filter((t) => t.platform === "youtube" && !t.hidden && (t.handle || t.channelId) && !picMap[t.id] && now - (picAt[t.id] || 0) > 86400000)
+      .filter((t) => t.platform === "youtube" && !hiddenVias().has(t.id) && (t.handle || t.channelId) && !picMap[t.id] && now - (picAt[t.id] || 0) > 86400000)
       .slice(0, max);
     for (const t of due) {
       if (checkStatus && checkStatus.running) break; // 수집이 다시 시작되면 멈춥니다

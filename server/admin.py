@@ -6,7 +6,11 @@
 action
   users                          모든 사용자 요약
   user          {uid}            한 사용자: 추적 계정(그룹·숨김·기간), 매체별 수집 켜기, 기본 기간, 수집 상태, 통계
-  editTracked   {uid, ids, change}   고른 추적 계정 고치기. change: {hidden: bool} / {group: "이름" 또는 ""(그룹 해제)} /
+  editTracked   {uid, ids, change, gid?}   고른 추적 계정 고치기(그룹은 groups.py). change:
+                                     {hidden: bool}  gid가 있으면 그 그룹 안에서만, 없으면 그 계정이 든 모든 곳에서 숨기기/보이기
+                                     {addGroup: "이름"}  그 이름의 그룹에 넣기(없으면 새 그룹, 다른 그룹은 그대로)
+                                     {ungroup: true}  gid가 있으면 그 그룹에서만, 없으면 모든 그룹에서 빼기
+                                     {rename: "새 이름"} + gid  그룹 이름 바꾸기(ids는 쓰지 않음)
                                      {days: 7|14|30|60|0(기본)} / {remove: true}
   setUser       {uid, settings?, windowDays?}   매체별 수집 켜기/끄기, 기본 기간
   collect       {uid}            그 사용자의 추적 계정을 지금 수집
@@ -38,7 +42,9 @@ from fastapi import APIRouter, Body
 from fastapi.responses import JSONResponse
 
 import community
-from api_call import DAYS_OK, PLATFORMS, OpError, clean_tracked
+from api_call import DAYS_OK, PLATFORMS, OpError, clean_tracked, save_tracked
+from groups import NAME_MAX, NOTICE_GID, groups_of, new_gid, normalize
+from notice import NOTICE_GROUP, NOTICE_IDS
 from auth import hash_pw, sha, user_by_session
 from collector import collector, get_login_state
 from collector.runner import AUTO_EVERY_MS, LOGIN_ACCTS, kv_get, page_urls
@@ -72,7 +78,8 @@ def _user(db, uid: str):
 def _state(db, uid: str) -> dict:
     db.execute("INSERT OR IGNORE INTO user_state(user_id) VALUES (?)", (uid,))
     r = db.execute("SELECT * FROM user_state WHERE user_id = ?", (uid,)).fetchone()
-    return {"tracked": json.loads(r["tracked"]), "settings": json.loads(r["settings"]), "windowDays": r["window_days"],
+    tracked, groups = normalize(json.loads(r["tracked"]), json.loads(r["groups"] or "[]"))
+    return {"tracked": tracked, "groups": groups, "settings": json.loads(r["settings"]), "windowDays": r["window_days"],
             "status": json.loads(r["status"]), "clearedBefore": r["cleared_before"]}
 
 
@@ -83,7 +90,7 @@ def _not_admin(u, what: str):
 
 # ---------- 사용자 ----------
 def users(db):
-    rows = db.execute("""SELECT u.id, u.is_admin, u.must_change, u.created_at, s.tracked, s.status,
+    rows = db.execute("""SELECT u.id, u.is_admin, u.must_change, u.created_at, s.tracked, s.groups, s.status,
                                 (SELECT COUNT(*) FROM sessions x WHERE x.user_id = u.id AND x.expires_at > ? AND x.sv = u.sv) AS logins
                          FROM users u LEFT JOIN user_state s ON s.user_id = u.id ORDER BY u.is_admin DESC, u.id""",
                       (int(time.time()),)).fetchall()
@@ -92,8 +99,9 @@ def users(db):
         tracked = json.loads(r["tracked"] or "[]")
         st = json.loads(r["status"] or "{}")
         out.append({"id": r["id"], "admin": bool(r["is_admin"]), "mustChange": bool(r["must_change"]), "createdAt": r["created_at"] * 1000,
-                    "accounts": len(tracked), "hidden": sum(1 for t in tracked if t.get("hidden") is True),
-                    "groups": len({g for t in tracked for g in (t.get("groups") or ([t["group"]] if t.get("group") else []))}), "logins": r["logins"],
+                    "accounts": sum(1 for t in tracked if t.get("id") not in NOTICE_IDS),
+                    "hidden": sum(1 for t in tracked if t.get("hidden") is True and t.get("id") not in NOTICE_IDS),
+                    "groups": sum(1 for g in json.loads(r["groups"] or "[]") if g.get("id") != NOTICE_GID), "logins": r["logins"],
                     "running": bool(st.get("running")), "lastRun": st.get("lastRun") or 0, "message": st.get("message") or ""})
     return out
 
@@ -115,43 +123,80 @@ def user_detail(db, uid: str):
 
 
 def edit_tracked(db, uid: str, p: dict):
-    ids = p.get("ids")
+    """관리 탭에서 사용자의 추적 계정·그룹 고치기. 다시 보이게 된(숨김 → 수집) 계정 ID 목록을 돌려줍니다."""
     ch = p.get("change")
-    if not isinstance(ids, list) or not ids or not isinstance(ch, dict):
-        raise OpError("고칠 계정을 고르세요.")
-    want = {x for x in ids if isinstance(x, str)}
+    if not isinstance(ch, dict):
+        raise OpError("무엇을 고칠지 알 수 없습니다.")
     st = _state(db, uid)
-    out, hit, shown = [], 0, []
-    for t in st["tracked"]:
-        if t.get("id") not in want:
-            out.append(t)
-            continue
-        hit += 1
+    tracked, groups = st["tracked"], st["groups"]
+    was_hidden = {t["id"] for t in tracked if t.get("hidden") is True}
+    gid = p.get("gid") if isinstance(p.get("gid"), str) else ""
+    grp = next((g for g in groups if g["id"] == gid), None) if gid else None
+    if gid and not grp:
+        raise OpError("그룹을 찾지 못했습니다(사용자가 그새 바꿨을 수 있습니다).")
+    if grp and grp["id"] == NOTICE_GID:
+        raise OpError("공지 그룹은 사용자가 보기 방식을 정합니다. 여기서는 바꿀 수 없습니다.")
+    if isinstance(ch.get("rename"), str):
+        name = ch["rename"].strip()[:NAME_MAX]
+        if not grp or not name:
+            raise OpError("바꿀 그룹과 새 이름을 정하세요.")
+        if name == NOTICE_GROUP or any(g["name"] == name and g is not grp for g in groups):
+            raise OpError(f"‘{name}’ 그룹이 이미 있습니다.")
+        grp["name"] = name
+    else:
+        ids = p.get("ids")
+        want = {x for x in ids if isinstance(x, str)} if isinstance(ids, list) else set()
+        have = {t["id"] for t in tracked}
+        if not want & have:
+            raise OpError("고칠 계정을 찾지 못했습니다(사용자가 그새 바꿨을 수 있습니다).")
+        asked = want & have
+        want = asked - NOTICE_IDS   # 공지 계정은 여기서 바꾸지 않음(기간 1개월 고정, 보기 방식은 사용자가 정함)
         if ch.get("remove") is True:
-            continue
-        c = dict(t)
-        if isinstance(ch.get("hidden"), bool):
-            if ch["hidden"]:
-                c["hidden"] = True
-            elif c.pop("hidden", None):
-                shown.append(c["id"])
-        if isinstance(ch.get("group"), str):
-            g = ch["group"].strip()[:30]
-            if g:
-                c["group"], c["groups"] = g, [g]   # 관리자 화면의 그룹화는 그룹 하나로 맞춤
-            else:
-                c.pop("group", None)
-                c.pop("groups", None)
-        if "days" in ch:
-            if ch["days"] in DAYS_OK:
-                c["days"] = ch["days"]
-            else:
-                c.pop("days", None)
-        out.append(c)
-    if not hit:
-        raise OpError("고칠 계정을 찾지 못했습니다(사용자가 그새 바꿨을 수 있습니다).")
-    db.execute("UPDATE user_state SET tracked = ? WHERE user_id = ?", (json.dumps(clean_tracked(out), ensure_ascii=False), uid))
-    return shown
+            tracked = [t for t in tracked if t["id"] not in want]
+        elif "days" in ch:
+            for t in tracked:
+                if t["id"] in want:   # 공지 계정의 기간은 1개월 고정
+                    if ch["days"] in DAYS_OK:
+                        t["days"] = ch["days"]
+                    else:
+                        t.pop("days", None)
+        elif isinstance(ch.get("hidden"), bool):
+            hide = ch["hidden"]
+            def setf(m):
+                m.pop("ytOff", None)
+                if hide:
+                    m["hidden"] = True
+                else:
+                    m.pop("hidden", None)
+            for g in [grp] if grp else [g for g in groups if g["id"] != NOTICE_GID]:
+                for m in g["members"]:
+                    if m["id"] in want:
+                        setf(m)
+            if not grp:   # 그룹에 들지 않은 계정
+                for t in tracked:
+                    if t["id"] in want and not groups_of(groups, t["id"]):
+                        t["solo"] = t.get("solo") or {}
+                        setf(t["solo"])
+        elif isinstance(ch.get("addGroup"), str):
+            name = ch["addGroup"].strip()[:NAME_MAX]
+            if not name or name == NOTICE_GROUP:
+                raise OpError("넣을 그룹 이름이 올바르지 않습니다.")
+            tgt = next((g for g in groups if g["name"] == name), None)
+            if not tgt:
+                tgt = {"id": new_gid({g["id"] for g in groups}), "name": name, "members": []}
+                groups.append(tgt)
+            hide = bool(tgt["members"]) and all(m.get("hidden") for m in tgt["members"])   # 숨긴 그룹에 넣으면 그 그룹 안에서는 숨김
+            on = {m["id"] for m in tgt["members"]}
+            tgt["members"] += [{"id": t["id"], **({"hidden": True} if hide else {})} for t in tracked if t["id"] in want and t["id"] not in on]
+        elif ch.get("ungroup") is True:
+            for g in [grp] if grp else groups:
+                if g["id"] != NOTICE_GID:
+                    g["members"] = [m for m in g["members"] if m["id"] not in want]
+        else:
+            raise OpError("무엇을 고칠지 알 수 없습니다.")
+    tracked, groups = clean_tracked(tracked, groups)
+    save_tracked(db, uid, tracked, groups)
+    return [t["id"] for t in tracked if t["id"] in was_hidden and t.get("hidden") is not True]
 
 
 def set_user(db, uid: str, p: dict):
@@ -202,12 +247,13 @@ def accounts(db):
     login = get_login_state()
     active = collector.active_urls()
     acc, entries = {}, {}
-    for r in db.execute("SELECT user_id, tracked, settings FROM user_state").fetchall():
+    for r in db.execute("SELECT user_id, tracked, groups, settings FROM user_state").fetchall():
         settings = json.loads(r["settings"] or "{}")
+        groups = json.loads(r["groups"] or "[]")
         for t in json.loads(r["tracked"] or "[]"):
             a = acc.setdefault(t.get("id"), {"id": t.get("id"), "platform": t.get("platform"), "owners": []})
             entries.setdefault(t.get("id"), []).append(t)
-            a["owners"].append({"uid": r["user_id"], "group": ", ".join(t.get("groups") or ([t["group"]] if t.get("group") else [])), "hidden": t.get("hidden") is True,
+            a["owners"].append({"uid": r["user_id"], "group": ", ".join(groups_of(groups, t.get("id"))), "hidden": t.get("hidden") is True,
                                 "off": settings.get(t.get("platform")) is False, "days": t.get("days") or 0})
     for tid, a in acc.items():
         m = merged_entry(entries[tid])

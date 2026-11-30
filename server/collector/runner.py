@@ -28,6 +28,8 @@ from urllib.parse import quote
 
 import thumbs
 from db import get_db
+from groups import MAX_TRACKED
+from notice import NOTICE_ACCTS, NOTICE_IDS
 from machine import machine_name
 from . import winpos
 
@@ -563,13 +565,18 @@ def prune_items():
         db.execute("CREATE TEMP TABLE IF NOT EXISTS keep_via(id TEXT PRIMARY KEY)")
         db.execute("DELETE FROM keep_via")
         db.executemany("INSERT OR IGNORE INTO keep_via(id) VALUES (?)", [(i,) for i in ids])
+        ids |= NOTICE_IDS   # 공지 글은 지우지 않음
+        db.executemany("INSERT OR IGNORE INTO keep_via(id) VALUES (?)", [(i,) for i in NOTICE_IDS])
         n = db.execute("""DELETE FROM items WHERE MAX(collected_at, seen_at) < ?
                           AND id NOT IN (SELECT item_id FROM item_via WHERE via IN (SELECT id FROM keep_via))""",
                        (now_ms() - UNTRACKED_KEEP_MS,)).rowcount
         if n:
             log.info("아무도 추적하지 않는 계정의 글 %d개를 지웠습니다.", n)
-        db.execute("""DELETE FROM items WHERE id IN
-                      (SELECT id FROM items ORDER BY MAX(collected_at, seen_at) DESC LIMIT -1 OFFSET ?)""", (MAX_ITEMS,))
+        # 글 수 한도(오래 전에 모은 것부터 지움). 공지 글은 지우지 않고 한도에도 세지 않습니다(notice.py)
+        nmarks = ",".join("?" * len(NOTICE_IDS))
+        db.execute(f"""DELETE FROM items WHERE id IN
+                      (SELECT id FROM items WHERE id NOT IN (SELECT item_id FROM item_via WHERE via IN ({nmarks}))
+                       ORDER BY MAX(collected_at, seen_at) DESC LIMIT -1 OFFSET ?)""", (*NOTICE_IDS, MAX_ITEMS))
         db.execute("DELETE FROM coverage WHERE at < ?", (now_ms() - COVER_KEEP_MS,))
         db.execute("DELETE FROM page_log WHERE at < ?", (now_ms() - COVER_KEEP_MS,))
         # 만료된 로그인 세션·지난 로그인 시도 횟수(로그인할 때도 만료를 확인하므로 보안과는 상관없는 정리)
@@ -605,6 +612,10 @@ def kv_set(key: str, value):
 
 
 # ---------- 사용자 상태 ----------
+# 한 사용자의 추적 계정 최대 수: 사용자 계정 30개 + 공지 계정(맨 앞). 예전에는 30개로 잘라서 계정이 많으면 뒤쪽 계정을 모으지 않았음
+MAX_ACCTS = MAX_TRACKED + len(NOTICE_ACCTS)
+
+
 def read_user(uid: str) -> dict:
     with get_db() as db:
         row = db.execute("SELECT * FROM user_state WHERE user_id = ?", (uid,)).fetchone()
@@ -1674,7 +1685,7 @@ class Collector:
             try:
                 st = read_user(uid)
                 ctx["all"] = [t["id"] for t in st["tracked"]]
-                tracked = st["tracked"][:30]
+                tracked = st["tracked"][:MAX_ACCTS]
                 if want != ALL:
                     tracked = [t for t in tracked if t.get("id") in want]
                 ctx["tracked"] += tracked
@@ -1862,7 +1873,7 @@ class Collector:
         if ctx["skipped"]:
             parts.append("서버 테스트 계정이 로그인되어 있지 않아 건너뜀: " + ", ".join(PLATFORM_KO[p] for p in sorted(ctx["skipped"])) + " (관리자 확인 필요)")
         if ctx.get("hidden"):
-            parts.append(f"숨긴 그룹의 계정 {ctx['hidden']}개는 수집하지 않음")
+            parts.append(f"숨긴 계정 {ctx['hidden']}개는 수집하지 않음")
         errors = ctx["errors"]
         if errors:
             other = [e for e in errors if e != "수집을 멈췄습니다"]
@@ -1887,14 +1898,14 @@ class Collector:
         wanted = set()
         for row in rows:
             settings = json.loads(row["settings"])
-            wanted |= {t.get("platform") for t in json.loads(row["tracked"])[:30] if settings.get(t.get("platform")) is not False and t.get("hidden") is not True}
+            wanted |= {t.get("platform") for t in json.loads(row["tracked"])[:MAX_ACCTS] if settings.get(t.get("platform")) is not False and t.get("hidden") is not True}
         self._ensure_login(wanted & set(PLATFORMS))
         logins = get_login_state()
         pages = {}   # 주소 → {"p", "via", "days", "users"}
         no_login = set()   # 테스트 계정이 로그인되어 있지 않아 이번에 빼는 페이지(관리 탭 진단용)
         for row in rows:
             settings = json.loads(row["settings"])
-            for t in json.loads(row["tracked"])[:30]:
+            for t in json.loads(row["tracked"])[:MAX_ACCTS]:
                 p = t.get("platform")
                 if p not in PLATFORMS or settings.get(p) is False or t.get("kind") == "feed":
                     continue

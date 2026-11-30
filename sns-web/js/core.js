@@ -74,7 +74,7 @@ async function copyText(s) {
 
 const LABELS = { people: "사람별", youtube: "유튜브", x: "X", instagram: "인스타" };
 /* 오른쪽 "현재 작업" 카드 아래 표시되는 정보 — 여기서 바꾸면 됩니다 */
-const WEB_VERSION = "v477";
+const WEB_VERSION = "v479";
 // 브라우저가 예전 index.html(예전 ?v=)을 쓰고 있으면 화면 뼈대와 새 JS가 짝이 안 맞아 일부 화면이 빕니다.
 // 이 파일이 예전 버전 주소로 불렸으면 한 번만 새로고침해서 새 index.html을 받습니다(같은 버전으로는 다시 하지 않음).
 (() => {
@@ -91,7 +91,7 @@ const SRC_LABELS = { "youtube-video": "유튜브 영상", "youtube-post": "유�
 
 /* 이 브라우저에 저장하는 값 중 사용자마다 따로 둘 것(본 글 기록·그룹 사진·즐겨찾기 등)은 아이디별 이름으로 저장합니다.
    같은 브라우저에서 다른 아이디로 로그인해도 서로 섞이지 않습니다. (화면 설정·테마처럼 기기 설정은 공통) */
-const PER_USER_KEYS = ["snsSeen", "snsSeenReset", "snsPics", "snsPicPick", "snsPicAt", "snsFavs"];
+const PER_USER_KEYS = ["snsSeen", "snsSeenReset", "snsPics", "snsPicPick", "snsPicAt", "snsFavs", "snsGidKeys"];
 let UID0 = "";
 try { UID0 = localStorage.getItem("snsUid") || ""; } catch (e) {}
 // 없앤 기능(계정 프로필 이미지)이 남긴 값은 지웁니다.
@@ -185,7 +185,9 @@ let serverDown = false; // 저장된 로그인으로 들어왔는데 서버에 �
 const loadingText = () => (serverDown ? "지금은 서버에 연결할 수 없습니다. 서버가 다시 켜지면 자동으로 이어집니다." : "글을 불러오는 중…");
 let trackedHold = 0; // 추적 계정을 서버에 저장하는 중이면, 그 사이 도착한 옛 목록이 화면 목록을 덮어쓰지 않게 막는 시각
 let winDays = 30, items = [], settings = {}, tracked = [], checkStatus = {}, nextAuto = 0;
-let selIds = []; // 계정 관리에서 고른 계정(누른 순서)
+// 그룹 목록(서버 groups.py): [{id, name, members: [{id, hidden?, ytOff?}]}], 맨 앞은 공지 그룹. 늘 새 배열로 바꿔 끼웁니다(list.js의 peopleMap이 다시 계산)
+let groupList = [];
+let selKeys = []; // 계정 관리에서 고른 계정(누른 순서). "그룹ID|계정ID"(그룹 카드에서) 또는 "*|계정ID"(전체 계정에서), manage.js
 let isAdmin = false; // 관리자로 로그인했으면 왼쪽에 '관리' 탭(js/admin.js)
 let personFocus = "", personPlat = "", activeTab = "people", connected = false, polling = null;
 

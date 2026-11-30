@@ -34,7 +34,9 @@ async function refreshOnce() {
     const srv = Array.isArray(d.tracked) ? d.tracked : [];
     removedIds.forEach((id) => { if (!srv.some((t) => t.id === id)) removedIds.delete(id); }); // 서버에서도 지워졌으면 더는 막지 않습니다
     tracked = srv.filter((t) => !removedIds.has(t.id));
-    if (tracked.length !== srv.length) call("set", { tracked }).catch(() => {}); // 지운 계정이 서버에 남아 있으면 다시 지웁니다
+    groupList = Array.isArray(d.groups) ? d.groups : [];   // 그룹(groups.py): 그룹 ID·이름·계정별 숨김
+    migrateGroupKeys();
+    if (tracked.length !== srv.length) call("set", { tracked, groups: groupList }).catch(() => {}); // 지운 계정이 서버에 남아 있으면 다시 지웁니다
   }
   items = serverItems;
   winDays = [7, 14, 30, 60].includes(d.windowDays) ? d.windowDays : 30;
@@ -64,13 +66,13 @@ async function refreshOnce() {
   // 바뀐 부분만 다시 그려서 화면이 깜빡이지 않게 합니다.
   let mx = 0;
   for (const it of items) if (it.collectedAt > mx) mx = it.collectedAt;
-  const dataSig = items.length + ":" + mx + ":" + lastGetVer + ":" + JSON.stringify([tracked, settings, winDays]);
+  const dataSig = items.length + ":" + mx + ":" + lastGetVer + ":" + JSON.stringify([tracked, groupList, settings, winDays]);
   const statusSig = JSON.stringify(checkStatus);
   const loginSig = JSON.stringify([loginState, settings]);
   // 확인(업데이트)이 진행되는 동안에는 글 목록을 다시 그리지 않고(상태 문구만 갱신), 끝난 뒤에 한 번만 새로 그립니다.
   // 단, 추적 계정 목록이 바뀐 경우(추가·삭제·그룹)는 바로 반영합니다.
   const updating = !!(checkStatus && checkStatus.running) && firstDrawn;
-  const trackSig = JSON.stringify([tracked, settings, winDays]);
+  const trackSig = JSON.stringify([tracked, groupList, settings, winDays]);
   if (dataSig !== lastDataSig && (!updating || trackSig !== lastTrackSig)) { lastDataSig = dataSig; lastTrackSig = trackSig; lastStatusSig = statusSig; firstDrawn = true; keepView(renderAll); }
   else if (statusSig !== lastStatusSig) { lastStatusSig = statusSig; renderTracked(); }
   if (loginSig !== lastLoginSig) { lastLoginSig = loginSig; renderLogin(); }

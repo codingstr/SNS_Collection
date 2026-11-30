@@ -5,37 +5,37 @@
    - 안 읽은 글이 있는 그룹은 이름 오른쪽 위에 빨간 점이 붙고, 줄의 앞쪽으로 옵니다.
    - 사진을 우클릭(휴대폰은 길게 누르기)하면 한 번 확인한 뒤 그 그룹의 글을 모두 읽음으로 표시합니다.
    - 매체 탭(유튜브·X·인스타그램)에서는 그 매체의 글이 있는 그룹만 보여 줍니다(이미 고른 그룹은 풀 수 있게 남겨 둠).
-   숨긴 그룹(추적 계정 관리 → '홈에 보일 그룹')은 이 줄에 나오지 않습니다. 사람(그룹) 계산은 list.js의 peopleMap. */
+   숨긴 그룹(추적 계정 관리에서 숨김)은 이 줄에 나오지 않습니다. 사람(그룹) 계산은 list.js의 peopleMap. */
 let storySig = "", storyScroll = 0;
 
 // 그룹마다: 안 읽은 글 ID, 가장 최근 글 시각, 이름 옆 사진에 쓸 계정
 function storyData() {
   const vp = visiblePeople();
   if (!vp.length) return null;
-  const byVia = new Map(), hid = hiddenVias();
+  // 계정마다 기간 안의 글(공동 게시물은 이어진 계정마다). 그룹마다 그 그룹의 숨김 설정으로 거릅니다(pShows)
+  const byVia = new Map();
   for (const it of items) {
     if (!it.via || !inPeriod(it)) continue;
-    const t = publishedMs(it);
-    viasOf(it).forEach((v) => {   // 공동 게시물은 이어진 계정마다(따로 숨긴 계정은 빼고)
-      if (hid.has(v) || !viaShows(v, it)) return;
-      let e = byVia.get(v);
-      if (!e) byVia.set(v, (e = { unread: [], latest: 0, plats: new Set() }));
-      e.plats.add(tabOf(it.source));
-      if (t > e.latest) e.latest = t;
-      if (!seen.has(it.id)) e.unread.push(it.id);
-    });
+    viasOf(it).forEach((v) => { if (!byVia.has(v)) byVia.set(v, []); byVia.get(v).push(it); });
   }
   const sel = effSel();
   // 매체 탭에서는 그 매체 글이 하나도 없는 그룹을 뺍니다. 고른 그룹은 남겨 둡니다(안 보이면 풀 수가 없어 빈 화면의 이유를 알 수 없음).
   const plat = activeTab !== "people" && activeTab !== "all" ? activeTab : "";
-  const hasPlat = (p) => [...p.ids].some((id) => { const e = byVia.get(id); return e && e.plats.has(plat); });
-  const list = (plat ? vp.filter((p) => sel.has(p.name) || hasPlat(p)) : vp).map((p) => {
-    const unread = [];
-    let latest = 0;
-    p.ids.forEach((id) => { const e = byVia.get(id); if (e) { e.unread.forEach((x) => { if (!unread.includes(x)) unread.push(x); }); if (e.latest > latest) latest = e.latest; } });   // 그룹 안 두 계정의 공동 게시물은 한 번만
+  const list = [];
+  vp.forEach((p) => {
+    const unread = new Set();
+    let latest = 0, hasPlat = false;
+    p.ids.forEach((id) => (byVia.get(id) || []).forEach((it) => {
+      if (!pShows(p, id, it)) return;
+      const t = publishedMs(it);
+      if (t > latest) latest = t;
+      if (!seen.has(it.id)) unread.add(it.id);   // 그룹 안 두 계정의 공동 게시물은 한 번만
+      if (plat && tabOf(it.source) === plat) hasPlat = true;
+    }));
+    if (plat && !hasPlat && !sel.has(p.name)) return;
     const accs = personAccounts(p);
     const chosen = accs.find((t) => t.platform === picPick[p.name]) || accs.find((t) => picMap[t.id]) || accs[0];
-    return { p, unread, latest, chosen, on: sel.has(p.name) };
+    list.push({ p, unread: [...unread], latest, chosen, on: sel.has(p.name) });
   });
   // 안 읽은 글이 있는 그룹을 앞으로, 그 안에서는 최근 글 순(인스타그램 스토리처럼)
   list.sort((a, b) => (b.unread.length > 0) - (a.unread.length > 0) || b.latest - a.latest);
@@ -128,7 +128,7 @@ function storyClick(p) {
   storyTap = { name, timer: setTimeout(() => { storyTap = null; toggleStory(name); }, STORY_TAP_MS) };
 }
 // 이 그룹의 글인지(따로 숨긴 계정의 글은 빼고). 안 읽은 글 이어 보기·모두 읽음에 씁니다.
-const groupHas = (p, it) => { const hid = hiddenVias(); return viasOf(it).some((v) => p.ids.has(v) && !hid.has(v) && viaShows(v, it)); };
+const groupHas = (p, it) => pHas(p, it);
 // 그룹의 안 읽은 글을 오래된 것부터 차례로 엽니다(인스타그램 스토리처럼). 글 보기 창의 이전/다음으로 넘깁니다.
 function playUnread(p) {
   const label = personLabel(p);

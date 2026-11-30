@@ -25,25 +25,19 @@ from collector import SearchCancelled, collector, get_login_state
 from collector.runner import AUTO_EVERY_MS, LOGIN_ACCTS, save_post, saved_post
 import thumbs
 from db import get_db, reset_seen
+from groups import DAYS_OK, HANDLE_OK, MAX_TRACKED, PLATFORMS, YT_KINDS, normalize
+from notice import NOTICE_IDS  # noqa: F401  (계정·그룹 검사. 다른 모듈이 여기서 가져다 씀)
 
 router = APIRouter()
 log = logging.getLogger("api_call")
 
-PLATFORMS = ("youtube", "x", "instagram")
-YT_KINDS = ("video", "short", "post")   # 유튜브 채널의 일반 영상 / 쇼츠 / 게시물 탭
-MAX_TRACKED = 30
 MAX_ITEMS = 5000
-DAYS_OK = (7, 14, 30, 60)
-HANDLE_OK = re.compile(r"^[^\s/?#@]{1,60}$")
-CHANNEL_OK = re.compile(r"^UC[\w-]{22}$")
-RESOLVE_OK = re.compile(r"^https://www\.youtube\.com/(c|user)/[^/?#]+$")
 
 COLLECTOR_OPS = ("checkNow", "checkLogin", "cancelCheck", "searchAccount", "cancelSearch", "fetchPost")
 SID_OK = re.compile(r"^[A-Za-z0-9_-]{8,40}$")   # 화면이 검색마다 붙이는 검색 번호
 AVATAR_MAX = 80000                 # 계정 사진 캐시에 넣는 데이터 주소 최대 길이(글자)
 
 
-from notice import NOTICE_ACCTS, NOTICE_GROUP, NOTICE_IDS, NOTICE_MODES, with_notice
 
 
 class OpError(Exception):
@@ -57,8 +51,11 @@ def load_state(db, uid: str) -> dict:
         # 처음 한 번만 행을 만듭니다(예전에는 화면이 상태를 읽을 때마다 쓰기가 일어나 수집기의 저장과 잠금을 다퉜음).
         db.execute("INSERT OR IGNORE INTO user_state(user_id) VALUES (?)", (uid,))
         row = db.execute("SELECT * FROM user_state WHERE user_id = ?", (uid,)).fetchone()
+    # 공지 계정·공지 그룹이 없으면 넣어서 보여 줌(저장할 때 같이 저장됨). 계정·그룹은 groups.py
+    tracked, groups = normalize(json.loads(row["tracked"]), json.loads(row["groups"] or "[]"))
     return {
-        "tracked": with_notice(json.loads(row["tracked"])),   # 공지 계정이 없으면 넣어서 보여 줌(저장할 때 같이 저장됨)
+        "tracked": tracked,
+        "groups": groups,
         "settings": json.loads(row["settings"]),
         "windowDays": row["window_days"],
         "status": json.loads(row["status"]),
@@ -67,65 +64,18 @@ def load_state(db, uid: str) -> dict:
     }
 
 
-def clean_tracked(lst) -> list:
-    """추적 계정 목록 검사: 이상한 값은 버립니다."""
+def save_tracked(db, uid: str, tracked: list, groups: list):
+    db.execute("UPDATE user_state SET tracked = ?, groups = ? WHERE user_id = ?",
+               (json.dumps(tracked, ensure_ascii=False), json.dumps(groups, ensure_ascii=False), uid))
+
+
+def clean_tracked(lst, groups=None, old_groups=None) -> tuple:
+    """추적 계정·그룹 검사(groups.py의 normalize). (계정, 그룹)을 돌려줍니다."""
     if not isinstance(lst, list):
         raise OpError("계정 목록 형식이 올바르지 않습니다.")
-    out, n = [], 0
-    notice = {a["id"]: a for a in NOTICE_ACCTS}
-    for t in lst[:MAX_TRACKED + len(NOTICE_ACCTS)]:
-        if not isinstance(t, dict) or t.get("platform") not in PLATFORMS:
-            continue
-        tid = t.get("id")
-        if not isinstance(tid, str) or len(tid) > 200:
-            continue
-        if tid in notice:
-            # 공지 계정: 계정 정보·그룹은 고정, 보기 방식(nmode)·맨 위 표시(ntop)만 사용자가 정함. 완전 숨김일 때만 수집 안 함
-            if any(c.get("id") == tid for c in out):
-                continue
-            mode = t.get("nmode") if t.get("nmode") in NOTICE_MODES else "off"
-            c = {**notice[tid], "group": NOTICE_GROUP, "groups": [NOTICE_GROUP], "nmode": mode}
-            if mode == "off":
-                c["hidden"] = True
-            if t.get("ntop") is True:
-                c["ntop"] = True
-            out.append(c)
-            continue
-        if n >= MAX_TRACKED:
-            continue
-        n += 1
-        if t.get("kind") == "feed":
-            continue  # "내 피드"는 서버 방식에서 지원하지 않습니다(서버 테스트 계정의 피드가 되기 때문)
-        c = {"id": tid, "platform": t["platform"], "handle": ""}
-        handle = t.get("handle")
-        if isinstance(handle, str) and (handle == "" or HANDLE_OK.match(handle)):
-            c["handle"] = handle
-        else:
-            continue
-        if isinstance(t.get("channelId"), str) and CHANNEL_OK.match(t["channelId"]):
-            c["channelId"] = t["channelId"]
-        if isinstance(t.get("resolveUrl"), str) and len(t["resolveUrl"]) < 200 and RESOLVE_OK.match(t["resolveUrl"]):
-            c["resolveUrl"] = t["resolveUrl"]
-        # 그룹: 한 계정이 여러 그룹에 들 수 있음(groups). 예전 화면은 group 하나만 보냄. group은 첫 그룹(예전 코드용)
-        raw = t.get("groups") if isinstance(t.get("groups"), list) else [t.get("group")]
-        groups = []
-        for g in raw[:10]:
-            g = g.strip()[:30] if isinstance(g, str) else ""
-            if g and g != NOTICE_GROUP and g not in groups:   # '공지'는 공지 계정 전용
-                groups.append(g)
-        if groups:
-            c["group"], c["groups"] = groups[0], groups
-        if t.get("days") in DAYS_OK:
-            c["days"] = t["days"]
-        if t.get("hidden") is True:
-            c["hidden"] = True   # 홈 화면·그룹 줄에서 숨김(표시만 숨기고 수집은 계속)
-        if t["platform"] == "youtube" and isinstance(t.get("ytOff"), list):
-            # 유튜브 채널에서 끈 종류(일반 영상 video·쇼츠 short·게시물 post): 홈에 안 보이고 그 탭은 수집하지 않음
-            off = [k for k in YT_KINDS if k in t["ytOff"]]
-            if off:
-                c["ytOff"] = off
-        out.append(c)
-    return with_notice(out)
+    if groups is not None and not isinstance(groups, list):
+        raise OpError("그룹 목록 형식이 올바르지 않습니다.")
+    return normalize(lst, groups, old_groups)
 
 
 # ---------- 글 ----------
@@ -150,15 +100,17 @@ def items_for(db, state: dict, known_ver: str):
     if not vias:
         return "empty", {}
     marks = ",".join("?" * len(vias))
-    src = f"FROM item_via v JOIN items i ON i.id = v.item_id WHERE v.via IN ({marks}) AND MAX(i.collected_at, i.seen_at) > ?"
-    args = (*vias, state["clearedBefore"])
+    # 공지 글은 '글 모두 삭제'와 관계없이 늘 보냅니다(notice.py). 한도(MAX_ITEMS) 안에서도 먼저 넣습니다
+    nmarks = ",".join("?" * len(NOTICE_IDS))
+    src = f"FROM item_via v JOIN items i ON i.id = v.item_id WHERE v.via IN ({marks}) AND (MAX(i.collected_at, i.seen_at) > ? OR v.via IN ({nmarks}))"
+    args = (*vias, state["clearedBefore"], *NOTICE_IDS)
     # 버전: 글 수·가장 최근 수집·가장 최근 내용 변경(썸네일·제목·날짜 보충 등). 내용이 바뀐 글도 화면에 다시 보내집니다.
     cnt, mx, upd = db.execute(f"SELECT COUNT(DISTINCT i.id), MAX(i.collected_at), MAX(i.updated_at) {src}", args).fetchone()
     # 끝의 "v3": 글 형식이 바뀌면 올림 → 예전 형식 글을 가진 화면도 한 번 새로 받게 합니다(v2 vias, v3 보관한 인스타 썸네일·만료 주소 빼기)
     ver = hashlib.sha1(f"{cnt}:{mx}:{upd}:{','.join(vias)}:{state['clearedBefore']}:v3".encode()).hexdigest()[:16]
     if ver == known_ver:
         return ver, None
-    rows = db.execute(f"SELECT i.*, MIN(v.via) AS uvia, GROUP_CONCAT(v.via) AS uvias, {thumbs.STORED_COL} {src} GROUP BY i.id ORDER BY i.collected_at DESC LIMIT {MAX_ITEMS}", args).fetchall()
+    rows = db.execute(f"SELECT i.*, MIN(v.via) AS uvia, GROUP_CONCAT(v.via) AS uvias, {thumbs.STORED_COL} {src} GROUP BY i.id ORDER BY MAX(v.via IN ({nmarks})) DESC, i.collected_at DESC LIMIT {MAX_ITEMS}", (*args, *NOTICE_IDS)).fetchall()
     return ver, {r["id"]: item_dict(r) for r in rows}
 
 
@@ -171,6 +123,7 @@ def handle(db, uid: str, op: str, p: dict):
             "ver": ver,
             "settings": st["settings"],
             "tracked": st["tracked"],
+            "groups": st["groups"],
             "autoCheck": {"enabled": True, "minutes": AUTO_EVERY_MS // 60000},
             "status": st["status"],
             "loginState": get_login_state(),  # 서버 테스트 계정의 로그인 상태(모든 사용자 공통)
@@ -191,7 +144,7 @@ def handle(db, uid: str, op: str, p: dict):
     if op == "set":
         old = load_state(db, uid)  # 행이 없으면 만듭니다
         if "tracked" in p:
-            lst = clean_tracked(p["tracked"])
+            lst, groups = clean_tracked(p["tracked"], p.get("groups"), old["groups"])
             # 수집기가 적어 둔 유튜브 채널 ID·지금 @핸들은, 화면이 그 사실을 받기 전의 목록으로 저장해도 되돌아가지 않게 서버 값을 씁니다.
             # (사용자는 핸들·채널 ID를 직접 고치지 않습니다. 계정 ID가 같으면 같은 채널입니다.)
             known = {t["id"]: t for t in old["tracked"] if isinstance(t, dict) and t.get("platform") == "youtube" and t.get("channelId")}
@@ -201,8 +154,7 @@ def handle(db, uid: str, op: str, p: dict):
                     t["channelId"] = k["channelId"]
                     if isinstance(k.get("handle"), str) and HANDLE_OK.match(k["handle"]):
                         t["handle"] = k["handle"]
-            db.execute("UPDATE user_state SET tracked = ? WHERE user_id = ?",
-                       (json.dumps(lst, ensure_ascii=False), uid))
+            save_tracked(db, uid, lst, groups)
             keep_avatars(db, lst)   # 검색해서 추가한 계정의 프로필 사진을 DB에 남김
         if isinstance(p.get("settings"), dict):
             s = {k: p["settings"][k] for k in PLATFORMS if isinstance(p["settings"].get(k), bool)}

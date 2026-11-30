@@ -179,9 +179,11 @@ async function adOpenUser(uid, quiet) {
 async function adAfter(msg) { if (msg) toast(msg); await adLoad(true); }
 
 /* ----- 사용자 상세 ----- */
-function adGroups(tracked) {
-  const groups = new Map(), singles = [];
-  tracked.forEach((t) => { const gs = groupsOf(t); if (gs.length) gs.forEach((g) => { if (!groups.has(g)) groups.set(g, []); groups.get(g).push(t); }); else singles.push(t); });   // 여러 그룹에 든 계정은 그룹마다
+// 사용자의 그룹(서버 groups.py): 그룹마다 계정(그 그룹에서의 숨김 값과 함께). 여러 그룹에 든 계정은 그룹마다. 그룹 없는 계정은 따로
+function adGroups(u) {
+  const byId = new Map(u.tracked.map((t) => [t.id, t])), inGroup = new Set();
+  const groups = (u.groups || []).map((g) => ({ g, accs: g.members.map((m) => (inGroup.add(m.id), byId.get(m.id) && { ...byId.get(m.id), mhidden: !!m.hidden })).filter(Boolean) })).filter((x) => x.accs.length);
+  const singles = u.tracked.filter((t) => !inGroup.has(t.id)).map((t) => ({ ...t, mhidden: t.hidden === true }));
   return { groups, singles };
 }
 function renderAdDetail() {
@@ -254,13 +256,14 @@ function renderAdDetail() {
   d.append(set);
 
   // 그룹·계정
-  const { groups, singles } = adGroups(u.tracked);
-  d.append(el("div", { class: "ad-sub" }, [el("b", { text: "추적 계정 " + u.tracked.length + "개" + (groups.size ? " · 그룹 " + groups.size + "개" : "") }),
+  const { groups, singles } = adGroups(u);
+  const nG = groups.filter((x) => x.g.id !== "notice").length;
+  d.append(el("div", { class: "ad-sub" }, [el("b", { text: "추적 계정 " + u.tracked.length + "개" + (nG ? " · 그룹 " + nG + "개" : "") }),
     el("span", { class: "hint", text: "계정이나 그룹 이름을 눌러 고른 뒤 아래 막대에서 고칩니다." })]));
   if (!u.tracked.length) d.append(el("p", { class: "hint", text: "추적 중인 계정이 없습니다." }));
   const list = el("div", { class: "mg-list ad-glist" });
-  [...groups.entries()].sort((a, b) => a[0].localeCompare(b[0])).forEach(([g, accs]) => list.append(adGroupCard(g, accs)));
-  if (singles.length) list.append(adGroupCard("", singles));
+  groups.sort((a, b) => (b.g.id === "notice") - (a.g.id === "notice") || a.g.name.localeCompare(b.g.name)).forEach((x) => list.append(adGroupCard(x.g, x.accs)));
+  if (singles.length) list.append(adGroupCard(null, singles));
   d.append(list);
   d.append(adSelBar(keepName));
 }
@@ -270,36 +273,36 @@ function adToggle(ids) {
   ids.forEach((id) => (all ? adSel.delete(id) : adSel.add(id)));
   renderAdDetail();
 }
-function adGroupCard(group, accs) {
-  const u = adDetail, ids = accs.map((t) => t.id);
+// g: 그룹(null이면 그룹화하지 않은 계정). 계정의 mhidden은 그 그룹에서의 숨김(그룹 없는 계정은 계정의 숨김)
+function adGroupCard(g, accs) {
+  const u = adDetail, ids = accs.map((t) => t.id), group = g ? g.name : "", notice = !!g && g.id === "notice";
   const nSel = ids.filter((id) => adSel.has(id)).length, all = nSel === ids.length;
-  const hidden = group ? accs.every((t) => t.hidden) : false;
+  const hidden = group ? accs.every((t) => t.mhidden) : false;
   const days = [...new Set(accs.map((t) => t.days || 0))];
   const sel = el("button", { type: "button", class: "mg-gsel", "aria-pressed": String(all), "aria-label": (group ? "‘" + group + "’ 그룹" : "그룹화하지 않은 계정") + " " + ids.length + "개 " + (all ? "모두 풀기" : "모두 고르기") }, [
     el("span", { class: "mg-check" + (all ? " on" : nSel ? " part" : ""), "aria-hidden": "true" }),
     el("span", { class: "mg-gtext" }, [
       el("span", { class: "mg-gname", text: group || "그룹화하지 않은 계정" }),
-      el("span", { class: "mg-gmeta", text: "계정 " + ids.length + (group ? " · " + (days.length === 1 ? daysText(days[0]) : "기간 섞임") : "") }),
+      el("span", { class: "mg-gmeta", text: (notice ? "공지 · 보기 방식 " + ({ off: "완전 숨김", new: "새 공지가 있을 때만", always: "상시" }[g.nmode] || g.nmode) + " · " : hidden ? "숨김 · " : "") + "계정 " + ids.length + (group && !notice ? " · " + (days.length === 1 ? daysText(days[0]) : "기간 섞임") : "") }),
     ]),
   ]);
   sel.addEventListener("click", () => adToggle(ids));
   const head = el("div", { class: "mg-ghead" }, [sel]);
-  if (group) {
-    if (hidden) head.append(el("span", { class: "mg-badge", text: "숨김 · 수집 안 함" }));
-    head.append(iconBtn("rename", "‘" + group + "’ 그룹 이름 바꾸기", "ar:" + group, async () => {
+  if (group && !notice) {   // 공지 그룹은 사용자가 보기 방식을 정함
+    head.append(iconBtn("rename", "‘" + group + "’ 그룹 이름 바꾸기", "ar:" + g.id, async () => {
       const v = await adAsk({ title: "‘" + group + "’ 그룹 이름 바꾸기", ok: "저장", input: group, placeholder: "새 그룹 이름" });
       if (!v || v === group) return;
-      try { await adminCall("editTracked", { uid: u.id, ids, change: { group: v } }); await adAfter("그룹 이름을 ‘" + v + "’(으)로 바꿨습니다."); } catch (e) { showErr(e); }
+      try { await adminCall("editTracked", { uid: u.id, gid: g.id, change: { rename: v } }); await adAfter("그룹 이름을 ‘" + v + "’(으)로 바꿨습니다."); } catch (e) { showErr(e); }
     }));
-    head.append(iconBtn(hidden ? "hidden" : "shown", "‘" + group + "’ 그룹 " + (hidden ? "다시 보이게 하기" : "숨기기"), "ae:" + group, async () => {
-      try { await adminCall("editTracked", { uid: u.id, ids, change: { hidden: !hidden } }); await adAfter("‘" + group + "’ 그룹을 " + (hidden ? "다시 보이게 했습니다." : "숨겼습니다(수집하지 않음).")); } catch (e) { showErr(e); }
+    head.append(iconBtn(hidden ? "hidden" : "shown", "‘" + group + "’ 그룹 " + (hidden ? "다시 보이게 하기" : "숨기기") + "(이 그룹에서만)", "ae:" + g.id, async () => {
+      try { await adminCall("editTracked", { uid: u.id, gid: g.id, ids, change: { hidden: !hidden } }); await adAfter("‘" + group + "’ 그룹을 " + (hidden ? "다시 보이게 했습니다." : "숨겼습니다.")); } catch (e) { showErr(e); }
     }));
   }
   const chips = accs.map((t) => {
     const on = adSel.has(t.id), c = (u.counts || {})[t.id];
-    const b = el("button", { type: "button", class: "mg-acc" + (on ? " sel" : "") + (t.hidden ? " off" : ""), "aria-pressed": String(on),
-      title: PLATFORM[t.platform] + " " + accName(t) + " · 글 " + (c ? c.n : 0) + "개" + (t.hidden ? " · 숨김(수집 안 함)" : "") },
-    [el("span", { class: "mg-pi" }, [pIcon(t.platform)]), el("span", { class: "mg-an", text: accName(t) }), el("span", { class: "mg-ad", text: (t.hidden ? "숨김 · " : "") + daysText(t.days) + " · 글 " + (c ? c.n : 0) })]);
+    const b = el("button", { type: "button", class: "mg-acc" + (on ? " sel" : "") + (t.mhidden ? " off" : ""), "aria-pressed": String(on),
+      title: PLATFORM[t.platform] + " " + accName(t) + " · 글 " + (c ? c.n : 0) + "개" + (t.mhidden ? " · " + (g ? "이 그룹에서 숨김" : "숨김") : "") + (t.hidden ? " · 수집 안 함(어디에서도 안 보임)" : "") },
+    [el("span", { class: "mg-pi" }, [pIcon(t.platform)]), el("span", { class: "mg-an", text: accName(t) }), el("span", { class: "mg-ad", text: (t.mhidden ? "숨김 · " : "") + (notice ? "" : daysText(t.days) + " · ") + "글 " + (c ? c.n : 0) })]);
     b.addEventListener("click", () => adToggle([t.id]));
     return b;
   });
@@ -333,10 +336,10 @@ function adSelBar(keepName) {
   bar.append(el("div", { class: "mg-actions" }, [
     el("div", { class: "mg-act" }, [dd, adBtn("기간 적용", () => edit({ days: Number(dd.value) }, "기간을 바꿨습니다."))]),
     el("div", { class: "mg-act" }, [gName,
-      adBtn("그룹화", () => { const g = gName.value.trim(); if (!g) { toast("그룹 이름을 적으세요.", "error"); return; } return edit({ group: g }, "‘" + g + "’ 그룹에 넣었습니다.").then(() => { if ($("adGName")) $("adGName").value = ""; }); }),
-      adBtn("그룹 해제", () => edit({ group: "" }, "그룹에서 뺐습니다."))]),
+      adBtn("그룹에 넣기", () => { const g = gName.value.trim(); if (!g) { toast("그룹 이름을 적으세요.", "error"); return; } return edit({ addGroup: g }, "‘" + g + "’ 그룹에 넣었습니다(든 다른 그룹은 그대로).").then(() => { if ($("adGName")) $("adGName").value = ""; }); }),
+      adBtn("모든 그룹에서 빼기", () => edit({ ungroup: true }, "모든 그룹에서 뺐습니다."))]),
     el("div", { class: "mg-act" }, [
-      adBtn(allHidden ? "다시 보이기" : "숨기기", () => edit({ hidden: !allHidden }, allHidden ? "다시 보이게 했습니다(숨긴 동안 못 모은 글을 모읍니다)." : "숨겼습니다(수집하지 않음).")),
+      adBtn(allHidden ? "다시 보이기" : "숨기기", () => edit({ hidden: !allHidden }, allHidden ? "든 모든 그룹에서 다시 보이게 했습니다(숨긴 동안 못 모은 글을 모읍니다)." : "든 모든 그룹에서 숨겼습니다(수집하지 않음).")),
       adBtn("제거", async () => {
         if (!(await adAsk({ title: "고른 계정 " + ids.length + "개를 제거할까요?", text: u.id + "의 추적 목록에서 빠집니다. 되돌릴 수 없습니다.", ok: "제거", danger: true }))) return;
         await edit({ remove: true }, "계정 " + ids.length + "개를 제거했습니다.");

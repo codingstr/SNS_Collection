@@ -81,9 +81,10 @@ async function removeTrackedIds(ids) {
   const set = new Set(ids);
   if (!ids.length) return;
   tracked = tracked.filter((x) => !set.has(x.id));
+  groupList = groupList.map((g) => (g.members.some((m) => set.has(m.id)) ? { ...g, members: g.members.filter((m) => !set.has(m.id)) } : g)).filter((g) => g.id === NOTICE_GID || g.members.length);
   // 이 계정으로 모은 글도 함께 지웁니다(공동 게시물처럼 남은 다른 계정에도 이어진 글은 그 계정 글로 남김)
   items = items.filter((it) => viasOf(it).some((v) => !set.has(v))).map((it) => (it.vias && it.vias.some((v) => set.has(v)) ? { ...it, vias: it.vias.filter((v) => !set.has(v)), via: it.vias.find((v) => !set.has(v)) } : it));
-  selIds = selIds.filter((i) => !set.has(i));
+  selKeys = selKeys.filter((k) => !set.has(k.slice(k.indexOf("|") + 1)));
   ids.forEach((i) => removedIds.add(i)); // 서버가 아직 옛 목록을 돌려줘도 다시 나타나지 않게 합니다
   renderTracked(); renderTabs(); renderList();
   try { await saveTracked(); toast(ids.length > 1 ? "계정 " + ids.length + "개를 제거했습니다." : "계정을 제거했습니다."); } catch (e) { showErr(e); }
@@ -91,7 +92,7 @@ async function removeTrackedIds(ids) {
 // 추적 계정 저장: 저장하는 동안(그리고 직후 몇 초)에는 주기적 새로고침이 화면 목록을 옛 목록으로 되돌리지 않게 합니다.
 async function saveTracked() {
   trackedHold = Date.now() + 8000;
-  try { return await call("set", { tracked }); } finally { trackedHold = Date.now() + 4000; }
+  try { return await call("set", { tracked, groups: groupList }); } finally { trackedHold = Date.now() + 4000; }
 }
 /* ---------- 계정 추가 ---------- */
 // 이미 추적 중인 같은 계정: 계정 ID가 같거나, 유튜브는 채널 ID(UC…)가 같으면 같은 채널입니다(@핸들·채널 주소로 따로 넣은 경우).
@@ -102,28 +103,30 @@ function addAccount(acc) {
   if (dup) { toast(dup.id === acc.id ? "이미 추가된 계정입니다." : "같은 채널을 이미 " + accName(dup) + "(으)로 추가해 두었습니다.", "error"); return Promise.resolve(false); }
   if (tracked.filter((t) => !isNotice(t)).length >= MAX_TRACKED) { toast("계정은 최대 " + MAX_TRACKED + "개까지 추가할 수 있습니다.", "error"); return Promise.resolve(false); }
   if (!acc.days) acc.days = 30; // 이 계정만의 가져올 기간
-  // 숨긴 그룹에 넣으면 이 계정도 숨김(안 그러면 그룹 전체가 다시 보이게 됨)
-  if (acc.group === NOTICE_GROUP) { toast("‘" + NOTICE_GROUP + "’은 공지 계정 전용 그룹이라 쓸 수 없습니다.", "error"); return Promise.resolve(false); }
-  if (acc.group) { acc.groups = [acc.group]; }
-  const sameGroup = acc.group ? tracked.filter((t) => groupsOf(t).includes(acc.group)) : [];
-  const intoHidden = sameGroup.length > 0 && sameGroup.every((t) => t.hidden);
-  if (intoHidden) acc.hidden = true; else delete acc.hidden;
-  const before = tracked;
+  const gname = (acc.group || "").trim().slice(0, 30);
+  delete acc.group; delete acc.groups; delete acc.hidden; delete acc.ytOff;
+  if (gname === NOTICE_GROUP) { toast("‘" + NOTICE_GROUP + "’은 공지 계정 전용 그룹이라 쓸 수 없습니다.", "error"); return Promise.resolve(false); }
+  // 그룹에 넣기: 이미 있는 그룹이면 그 그룹에(숨긴 그룹이면 그 그룹 안에서는 숨김 → 안 그러면 그룹 전체가 다시 보이게 됨), 없으면 새 그룹
+  const g0 = gname ? grpByName(gname) : null;
+  const intoHidden = !!g0 && g0.members.length > 0 && g0.members.every((m) => m.hidden);
+  const before = tracked, beforeG = groupList;
   removedIds.delete(acc.id); // 방금 지웠던 계정을 다시 추가하는 경우
   tracked = [...tracked, acc];
+  if (g0) groupList = groupList.map((g) => (g === g0 ? { ...g, members: [...g.members, { id: acc.id, ...(intoHidden ? { hidden: true } : {}) }] } : g));
+  else if (gname) groupList = [...groupList, { id: newGid(), name: gname, members: [{ id: acc.id }] }];
   renderTracked(); renderTabs(); renderList();
   return saveTracked().then(() => {
     const who = PLATFORM[acc.platform] + " " + (acc.handle ? "@" + acc.handle : acc.channelId || "계정");
     if (intoHidden) {
       // 숨긴 그룹은 수집하지 않으므로 바로 모으지도 않습니다.
-      toast(who + " 추가됨 · 숨긴 그룹 ‘" + acc.group + "’에 들어가 홈에 보이지 않고, 다시 보이게 할 때까지 글을 모으지 않습니다.");
+      toast(who + " 추가됨 · 숨긴 그룹 ‘" + gname + "’에 들어가 홈에 보이지 않고, 다시 보이게 할 때까지 글을 모으지 않습니다.");
     } else {
       toast(who + " 추가됨 · 글을 모으는 중입니다");
       call("checkNow", { only: acc.id }).catch(showErr);
     }
     fetchAvatars().catch(() => {});
     return true;
-  }, (e) => { tracked = before; renderTracked(); renderTabs(); renderList(); showErr(e); return false; });
+  }, (e) => { tracked = before; groupList = beforeG; renderTracked(); renderTabs(); renderList(); showErr(e); return false; });
 }
 // 추가 버튼을 누르면 이 계정에서 가져올 기간을 모달에서 고릅니다(1W·2W·1M·2M). 기본은 1M입니다.
 function pickPeriod() {
@@ -143,7 +146,7 @@ function pickPeriod() {
     };
     drawPeriods();
     // 그룹: 직접 입력하거나, 이미 있는 그룹 이름을 검색해서 고릅니다.
-    const groups = Array.from(new Set(tracked.filter((t) => !isNotice(t)).flatMap(groupsOf)));
+    const groups = userGroups().map((g) => g.name);
     const gin = el("input", { type: "text", maxlength: "30", placeholder: "그룹 이름 (선택) · 기존 그룹 검색", "aria-label": "그룹 이름", autocomplete: "off" });
     const gbox = el("div", { class: "gchips" });
     const drawGroups = () => {
@@ -271,10 +274,11 @@ async function startRefresh() {
     try { await call("cancelCheck"); toast("수집을 멈추는 중입니다. 지금 보고 있는 페이지까지만 모읍니다."); } catch (e) { showErr(e); }
     return;
   }
-  if (!tracked.length) { toast("먼저 위쪽 검색창에서 추적할 계정을 찾아 추가하세요.", "error"); return; }
+  if (!userAccs().length && noticeConf().mode === "off") { toast("먼저 위쪽 검색창에서 추적할 계정을 찾아 추가하세요.", "error"); return; }
   refreshing = true; paintCheckNow();
   try {
-    const shown = tracked.filter((t) => !t.hidden);   // 숨긴 그룹은 수집하지 않음
+    peopleMap();
+    const shown = tracked.filter((t) => !_hiddenVias.has(t.id));   // 어느 곳에서도 보이지 않는 계정(숨긴 그룹 등)은 수집하지 않음
     if (!shown.length) { toast("모든 그룹을 숨겨 둬서 모을 계정이 없습니다. 추적 계정 관리에서 다시 보이게 할 수 있습니다.", "error"); return; }
     const plats = Array.from(new Set(shown.filter((t) => settings[t.platform] !== false).map((t) => t.platform)));
     if (!plats.length) { toast("모든 매체의 수집이 꺼져 있습니다. 위쪽 매체 아이콘을 눌러 켜세요.", "error"); return; }
@@ -307,7 +311,7 @@ $("clear").addEventListener("click", async (e) => {
 (function () {
   function groupNames() {
     const m = new Map();
-    tracked.forEach((t) => { if (!isNotice(t)) groupsOf(t).forEach((g) => m.set(g, (m.get(g) || 0) + 1)); });
+    userGroups().forEach((g) => m.set(g.name, g.members.length));
     return [...m.entries()].map(([name, n]) => ({ name, n }));
   }
   function attach(input) {

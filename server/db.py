@@ -28,7 +28,8 @@ CREATE INDEX IF NOT EXISTS sessions_user ON sessions(user_id);
 -- 사용자별 상태
 CREATE TABLE IF NOT EXISTS user_state (
   user_id         TEXT PRIMARY KEY REFERENCES users(id) ON DELETE CASCADE,
-  tracked         TEXT NOT NULL DEFAULT '[]',   -- 추적 계정 목록 (JSON, 화면 형식 그대로)
+  tracked         TEXT NOT NULL DEFAULT '[]',   -- 추적 계정 목록 (JSON. 기간·그룹 없는 계정의 숨김·서버가 계산한 수집 기준 값, groups.py)
+  groups          TEXT NOT NULL DEFAULT '[]',   -- 그룹 목록 (JSON. 그룹 ID·이름·계정별 숨김, 맨 앞은 공지 그룹, groups.py)
   settings        TEXT NOT NULL DEFAULT '{}',   -- 매체별 수집 켜기/끄기 (JSON)
   window_days     INTEGER NOT NULL DEFAULT 30,  -- 가져올 기간
   status          TEXT NOT NULL DEFAULT '{}',   -- 수집 진행 상태 (JSON)
@@ -179,7 +180,7 @@ CREATE TABLE IF NOT EXISTS cm_reports (
   UNIQUE (reporter, post_id, comment_id)
 );
 """
-SCHEMA_VERSION = 7   # PRAGMA user_version. 한 번만 하면 되는 변환은 이 번호로 건너뜁니다.
+SCHEMA_VERSION = 8   # PRAGMA user_version. 한 번만 하면 되는 변환은 이 번호로 건너뜁니다.
 
 
 @contextmanager
@@ -229,8 +230,11 @@ def init_db():
                 if col not in cols:
                     db.execute(f"ALTER TABLE users ADD COLUMN {col} INTEGER NOT NULL DEFAULT 0")
         if db.execute("SELECT 1 FROM sqlite_master WHERE type='table' AND name='user_state'").fetchone():
-            if "seen_reset" not in {r["name"] for r in db.execute("PRAGMA table_info(user_state)")}:
+            cols = {r["name"] for r in db.execute("PRAGMA table_info(user_state)")}
+            if "seen_reset" not in cols:
                 db.execute("ALTER TABLE user_state ADD COLUMN seen_reset INTEGER NOT NULL DEFAULT 0")
+            if "groups" not in cols:
+                db.execute("ALTER TABLE user_state ADD COLUMN groups TEXT NOT NULL DEFAULT '[]'")
         for table in ("cm_posts", "cm_comments"):   # 글·댓글 수정(edited_at)
             if db.execute("SELECT 1 FROM sqlite_master WHERE type='table' AND name=?", (table,)).fetchone():
                 if "edited_at" not in {r["name"] for r in db.execute(f"PRAGMA table_info({table})")}:
@@ -290,6 +294,23 @@ def init_db():
                     new = with_notice(lst)
                     if len(new) != len(lst):
                         db.execute("UPDATE user_state SET tracked = ? WHERE user_id = ?", (json.dumps(new, ensure_ascii=False), uid))
+        if ver < 8:
+            # 그룹을 계정과 따로 저장하게 됨(groups.py): 계정마다 적던 그룹 이름·숨김에서 그룹 목록(그룹 ID)을 만듭니다.
+            # 예전 숨김 값은 그 계정이 든 모든 그룹에 똑같이 옮기므로 화면은 그대로입니다.
+            # 커뮤니티의 그룹별 '어디까지 봤는지' 기록도 그룹 이름 → 그룹 ID로 옮깁니다(새 글 수가 처음부터 다시 세지지 않게).
+            from groups import normalize
+            for uid, raw in db.execute("SELECT user_id, tracked FROM user_state").fetchall():
+                try:
+                    lst = json.loads(raw or "[]")
+                except ValueError:
+                    continue
+                if not isinstance(lst, list):
+                    continue
+                tracked, groups = normalize(lst)
+                db.execute("UPDATE user_state SET tracked = ?, groups = ? WHERE user_id = ?",
+                           (json.dumps(tracked, ensure_ascii=False), json.dumps(groups, ensure_ascii=False), uid))
+                for g in groups[1:]:
+                    db.execute("UPDATE OR IGNORE cm_seen SET scope = ? WHERE user_id = ? AND scope = ?", ("g:" + g["id"], uid, "g:" + g["name"]))
         if ver < SCHEMA_VERSION:
             db.execute(f"PRAGMA user_version = {SCHEMA_VERSION}")
         now = int(time.time())

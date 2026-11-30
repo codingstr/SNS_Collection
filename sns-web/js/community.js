@@ -110,8 +110,9 @@ function cmParseHash(h) {
   if (parts[0] === "g") {
     let key = "";
     try { key = decodeURIComponent(parts[1] || ""); } catch (e) {}
-    const g = cmGroups().find((x) => x.key === key);
-    if (!g) return { v: { t: "list" }, open: 0 };   // 그룹 이름이 바뀌었으면 목록으로
+    // 그룹 키는 그룹 ID(그룹 없는 계정은 "매체 @계정"). 그룹 이름으로 적힌 예전 주소도 그 그룹으로
+    const g = cmGroups().find((x) => x.key === key) || cmGroups().find((x) => x.p.group && x.p.group === key);
+    if (!g) return { v: { t: "list" }, open: 0 };   // 그룹이 없어졌으면 목록으로
     return parts[2] === "s" ? { v: { ...cmGrpView(g), sc: true }, open: num(parts[3]) } : { v: cmGrpView(g), open: num(parts[2]) };
   }
   return { v: { t: "list" }, open: 0 };
@@ -502,7 +503,7 @@ async function cmAddTagAcct(t, label) {
   const pk = await pickPeriod();
   if (!pk) return;
   acc.days = pk.days;
-  if (pk.group) { acc.group = pk.group; acc.groups = [pk.group]; }
+  if (pk.group) acc.group = pk.group;   // addAccount가 그 이름의 그룹에 넣음(없으면 새 그룹)
   if (await addAccount(acc)) { toast(label + " 을(를) 추가했습니다."); cmRender(); }
 }
 function cmFilterEl() {
