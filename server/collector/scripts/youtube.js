@@ -139,9 +139,13 @@
       };
       const nameEl = c.querySelector("ytd-channel-name #text, ytd-channel-name yt-formatted-string, #text");
       const name = clip(once(nameEl && (nameEl.innerText || nameEl.textContent)), 80);
-      let desc = once((c.querySelector("#metadata #subscribers, #subscribers") || {}).textContent);
-      if (desc.replace(/^@/, "").toLowerCase() === String(handle || "").toLowerCase()) desc = "";
-      desc = clip(desc, 60);
+      // 구독자 수: 요즘 화면은 #video-count 자리에 "구독자 N명"이 나옵니다(#subscribers에는 @핸들). 둘 중 '구독자'가 적힌 것
+      const subs = ["#video-count", "#subscribers"].map((s) => once((c.querySelector(s) || {}).textContent)).find((t) => /구독자|subscriber/i.test(t)) || "";
+      // 설명: 채널 소개글(검색 결과에 보이는 앞부분)
+      const desc = clip(once((c.querySelector("#description") || {}).textContent), 100);
+      // 유튜브가 자동으로 만든 '주제' 채널(예: "BABYMONSTER - 주제")은 사람이 운영하는 계정이 아니므로 뺍니다.
+      // 이름 끝이 " - 주제"/" - Topic"이거나, @핸들도 구독자 수도 없는 채널(주제 채널은 둘 다 없음)
+      if (/\s[-–]\s(주제|Topic)$/i.test(name) || (!handle && !subs && !once((c.querySelector("#subscribers") || {}).textContent))) return;
       let avatar = "";
       for (const im of c.querySelectorAll("#avatar img, yt-img-shadow img, img")) {
         let u = im.currentSrc || im.src || "";
@@ -149,18 +153,18 @@
         if (/^https:\/\/(yt3\.ggpht\.com|yt3\.googleusercontent\.com)\//.test(u)) { avatar = u; break; }
         if (!avatar && /^https:\/\//.test(u)) avatar = u;
       }
-      out.push({ handle, channelId, name, desc, avatar });
+      out.push({ handle, channelId, name, followers: clip(subs, 40), desc, avatar });
     });
     // 같은 검색 주소의 데이터에서 채널 ID와 사진 주소를 보충합니다.
     //  · 채널 ID: 화면 링크는 대개 /@핸들이라 채널 ID가 안 보입니다. 계정에 같이 적어 두면 핸들이 바뀌어도 계속 모으고, 같은 채널을 두 번 추가하지 않게 막습니다.
     //  · 사진: 보이지 않는 탭에서는 아래쪽 결과의 사진이 아직 불러와지지 않습니다.
-    if (out.some((r) => !r.avatar || !r.channelId)) {
+    if (out.some((r) => !r.avatar || !r.channelId || !r.followers)) {
       try {
         const res = await fetch(location.href, { credentials: "include" });
         const html = await res.text();
         const mm = /var ytInitialData\s*=\s*(\{.*?\});<\/script>/s.exec(html);
         if (mm) {
-          const map = {}, cids = {};
+          const map = {}, cids = {}, subsOf = {};
           const walk = (o, d) => {
             if (!o || typeof o !== "object" || d > 60) return;
             if (Array.isArray(o)) { o.forEach((x) => walk(x, d + 1)); return; }
@@ -173,6 +177,8 @@
               let hd = /^\/@/.test(base) ? base.slice(2) : "";
               try { hd = decodeURIComponent(hd); } catch (e) { /* 그대로 */ }
               if (hd && /^UC[\w-]{22}$/.test(c.channelId || "")) cids["@" + hd.toLowerCase()] = c.channelId;
+              const st = [c.videoCountText, c.subscriberCountText].map((x) => (x && (x.simpleText || (x.runs || []).map((r) => r.text).join(""))) || "").find((t) => /구독자|subscriber/i.test(t)) || "";
+              if (st) { if (c.channelId) subsOf[c.channelId] = st; if (hd) subsOf["@" + hd.toLowerCase()] = st; }
               if (/^https:\/\//.test(u)) {
                 if (c.channelId) map[c.channelId] = u;
                 if (hd) map["@" + hd.toLowerCase()] = u;
@@ -183,6 +189,7 @@
           walk(JSON.parse(mm[1]), 0);
           out.forEach((r) => {
             if (!r.channelId && r.handle) r.channelId = cids["@" + r.handle.toLowerCase()] || "";
+            if (!r.followers) r.followers = clip((r.channelId && subsOf[r.channelId]) || (r.handle && subsOf["@" + r.handle.toLowerCase()]) || "", 40);
             if (r.avatar) return;
             r.avatar = (r.channelId && map[r.channelId]) || (r.handle && map["@" + r.handle.toLowerCase()]) || "";
           });

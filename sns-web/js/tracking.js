@@ -167,6 +167,26 @@ function pickPeriod() {
     ok.focus();
   });
 }
+// 계정 찾기 결과의 설명(소개글)은 마우스를 줄에 올렸을 때(키보드로 고를 때도) 줄 아래에 말풍선으로 보여 줍니다.
+// 화면에 고정된 말풍선 하나를 같이 씁니다(결과 상자 스크롤에 잘리지 않게). 아래 자리가 모자라면 줄 위에.
+const resTip = (() => {
+  let tip = null, cur = null;
+  const hide = () => { cur = null; if (tip) tip.hidden = true; };
+  const show = (row, text) => {
+    if (!tip) { tip = el("div", { class: "res-tip", role: "tooltip", hidden: "" }); document.body.appendChild(tip); }
+    cur = row; tip.textContent = text; tip.hidden = false;
+    const t = (row.querySelector(".t") || row).getBoundingClientRect(), r = row.getBoundingClientRect();
+    const w = Math.min(360, window.innerWidth - 16);
+    tip.style.width = ""; tip.style.maxWidth = w + "px";
+    const left = Math.max(8, Math.min(t.left, window.innerWidth - tip.offsetWidth - 8));
+    const below = r.bottom + 6, above = r.top - 6 - tip.offsetHeight;
+    tip.style.left = left + "px";
+    tip.style.top = (below + tip.offsetHeight > window.innerHeight - 8 && above > 8 ? above : below) + "px";
+  };
+  // 스크롤·클릭·키 입력이 있거나 줄이 사라지면 숨김
+  ["scroll", "pointerdown", "keydown"].forEach((ev) => document.addEventListener(ev, (e) => { if (cur && !(ev === "keydown" && e.key === "Tab")) hide(); }, true));
+  return { show, hide, isFor: (row) => cur === row };
+})();
 function fillResults(box, platform, list) {
   if (!list.length) {
     const why = platform === "youtube" ? "" : searchLoggedOut(platform) ? " " + SEARCH_LOGIN_HELP(platform) : " " + PLATFORM[platform] + "이 이름 검색을 막았거나 결과가 없을 수 있습니다. @아이디나 프로필 주소로 검색하면 바로 추가할 수 있습니다.";
@@ -203,7 +223,39 @@ function fillResults(box, platform, list) {
     const swap = (img, kind, src) => img.addEventListener("error", () => img.replaceWith(ph("사진 불러오기 실패(" + kind + "): " + String(src).slice(0, 80))));
     if (r.avatar) { thumb = el("img", { src: r.avatar, alt: "", referrerpolicy: "no-referrer" }); swap(thumb, "서버가 전달한 데이터", r.avatar); }
     else if (r.avatarUrl) { thumb = el("img", { src: r.avatarUrl, alt: "", referrerpolicy: "no-referrer" }); swap(thumb, "주소로 직접", r.avatarUrl); }
-    box.appendChild(el("div", { class: "res" }, [thumb, el("div", { class: "t" }, [el("b", { text: (() => { const n = (r.name || "").replace(/\s+/g, " ").trim(), h = Math.floor(n.length / 2); return n.length > 1 && n.length % 2 === 1 && n[h] === " " && n.slice(0, h) === n.slice(h + 1) ? n.slice(0, h) : n || (acc.handle ? "@" + acc.handle : acc.channelId || acc.resolveUrl || ""); })() }), el("span", { text: [r.handle ? "@" + r.handle : "", r.desc && r.desc.replace(/^@/, "").toLowerCase() !== String(r.handle || "").toLowerCase() ? r.desc : ""].filter(Boolean).join(" · ") })]), add]));
+    // 이름(같은 이름이 두 번 붙어 온 것은 한 번만) / @아이디 / 설명을 줄마다 따로
+    const name = (() => { const n = (r.name || "").replace(/\s+/g, " ").trim(), h = Math.floor(n.length / 2); return n.length > 1 && n.length % 2 === 1 && n[h] === " " && n.slice(0, h) === n.slice(h + 1) ? n.slice(0, h) : n || (acc.handle ? "@" + acc.handle : acc.channelId || acc.resolveUrl || ""); })();
+    const tag = r.handle ? "@" + r.handle : "";
+    const desc = r.desc && r.desc.replace(/^@/, "").toLowerCase() !== String(r.handle || "").toLowerCase() ? r.desc : "";
+    const t = el("div", { class: "t" }, [el("b", { text: name })]);
+    if (tag && tag !== name) t.appendChild(el("span", { class: "tag", text: tag }));
+    // 설명 줄에는 팔로워 수(유튜브는 구독자 수). 원래 설명은 마우스를 올리면 말풍선으로.
+    // 바로 추가 항목("검색 없이 바로 추가" 등)은 안내라서 그대로 줄에 씁니다.
+    if (r.acc) { if (desc) t.appendChild(el("span", { class: "desc", text: desc })); }
+    else if (r.followers) t.appendChild(el("span", { class: "cnt", text: r.followers }));
+    const row = el("div", { class: "res" }, [thumb, t, add]);
+    // 말풍선: 이름이 두 줄을 넘어 잘렸으면 전체 이름, 그리고 설명(소개글)
+    const tipDesc = !r.acc && desc ? desc : "";
+    if (tipDesc) row.setAttribute("aria-description", tipDesc);
+    const nameEl = t.firstChild;
+    const on = () => {
+      const cut = nameEl.scrollHeight > nameEl.clientHeight + 1;
+      const text = [cut ? name : "", tipDesc].filter(Boolean).join("\n\n");
+      if (text) resTip.show(row, text);
+    };
+    const off = () => { if (resTip.isFor(row)) resTip.hide(); };
+    row.addEventListener("mouseenter", on); row.addEventListener("mouseleave", off);
+    row.addEventListener("focus", on); row.addEventListener("blur", off);
+    // 줄을 누르면(추가·제거 버튼 말고) 그 계정 페이지를 새 탭에서 엽니다
+    const url = profileUrl(acc) || acc.resolveUrl || "";
+    if (url) {
+      row.classList.add("go"); row.setAttribute("role", "link"); row.tabIndex = 0;
+      row.setAttribute("aria-label", name + " 계정 페이지 새 탭에서 열기");
+      const go = () => window.open(url, "_blank", "noopener,noreferrer");
+      row.addEventListener("click", (e) => { if (!e.target.closest("button")) go(); });
+      row.addEventListener("keydown", (e) => { if (e.key === "Enter" && e.target === row) { e.preventDefault(); go(); } });
+    }
+    box.appendChild(row);
   });
 }
 // 지금 최신화: 서버에 수집을 요청합니다. 서버 테스트 계정이 로그인되어 있지 않은 매체(X·인스타)는 서버가 건너뛰고 알려 줍니다.

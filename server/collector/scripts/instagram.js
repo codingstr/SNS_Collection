@@ -1,7 +1,7 @@
 // 인스타그램: 피드/상세 화면의 게시물(article)과 프로필 격자의 게시물·릴스를 수집합니다.
 // 인스타그램 화면 구조는 자주 바뀌므로, 안 잡히면 아래 선택자를 손봐야 할 수 있습니다.
 (function () {
-  const { start, clip } = SNS;
+  const { start, clip, fmtCount } = SNS;
 
   const CODE = /\/(p|reel)\/([\w-]+)/;
 
@@ -160,7 +160,11 @@
         if (!lines.length || /^(프로필|Profile|더 보기|More)$/.test(lines[0])) return;
         const img = a.querySelector("img");
         seen.add(h.toLowerCase());
-        out.push({ handle: h, name: clip(lines[1] || lines[0], 80), desc: clip(lines.slice(2).join(" "), 80), avatar: (img && (img.currentSrc || img.src)) || "" });
+        // 둘째 줄은 이름인데, 팔로워가 많은 계정은 "이름 • 팔로워 1,056만명"처럼 팔로워 수가 붙어 나옵니다 → 떼어 냄
+        let name = lines[1] || lines[0], followers = "";
+        const fm = /^(.*?)\s*[•·]\s*((?:팔로워|followers?)\s.*|.*\sfollowers?)$/i.exec(name);
+        if (fm) { name = fm[1] || lines[0]; followers = fm[2]; }
+        out.push({ handle: h, name: clip(name, 80), followers: clip(followers, 40), desc: clip(lines.slice(2).join(" "), 80), avatar: (img && (img.currentSrc || img.src)) || "" });
       });
       return out;
     };
@@ -186,12 +190,29 @@
   async function search(q) {
     const csrf = (/(?:^|;\s*)csrftoken=([^;]+)/.exec(document.cookie) || [])[1] || "";
     const headers = { "x-ig-app-id": "936619743392459", "x-requested-with": "XMLHttpRequest", "x-asbd-id": "129477", "x-csrftoken": csrf };
+    const fcount = (u) => (u && u.edge_followed_by && typeof u.edge_followed_by.count === "number" ? u.edge_followed_by.count : u && typeof u.follower_count === "number" ? u.follower_count : -1);
     const mapUser = (u) => ({
       handle: (u && u.username) || "",
       name: clip(u && u.full_name, 80),
-      desc: u && u.is_verified ? "인증된 계정" : "",
+      followers: fcount(u) >= 0 ? "팔로워 " + fmtCount(fcount(u)) + "명" : "",
+      desc: clip([u && u.is_verified ? "인증된 계정" : "", u && u.biography].filter(Boolean).join(" · "), 100),
       avatar: (u && u.profile_pic_url) || "",
     });
+    // 팔로워 수가 없는 결과는 프로필 정보(web_profile_info)로 채웁니다(소개글도 비어 있으면 같이). 한꺼번에, 최대 8초
+    const fillFollowers = async (list) => {
+      const need = list.filter((r) => !r.followers && r.handle);
+      if (!need.length) return list;
+      await Promise.race([
+        Promise.all(need.map(async (r) => {
+          const u = await lookup(r.handle);
+          if (!u) return;
+          if (u.followers) r.followers = u.followers;
+          if (u.desc && u.desc.length > (r.desc || "").length) r.desc = u.desc;   // 소개글이 있으면 그쪽으로
+        })),
+        new Promise((res) => setTimeout(res, 8000)),
+      ]);
+      return list;
+    };
     const lookup = async (name) => {
       try {
         const r = await fetch("/api/v1/users/web_profile_info/?username=" + encodeURIComponent(name), { credentials: "include", headers });
@@ -208,13 +229,13 @@
         if (!r.ok) continue;
         const j = await r.json();
         const list = (j.users || []).map((x) => mapUser(x.user)).filter((x) => x.handle && !NOT_USER.has(x.handle.toLowerCase()));
-        if (list.length) return fillAvatars(await exactFirst(q, list, lookup));
+        if (list.length) return fillAvatars(await fillFollowers(await exactFirst(q, list, lookup)));
       } catch (e) { /* 다음 방법 */ }
     }
     // 2) 화면의 검색창에 직접 입력
     try {
       const ui = await searchByUi(q);
-      if (ui.length) return fillAvatars(await exactFirst(q, ui, lookup));
+      if (ui.length) return fillAvatars(await fillFollowers(await exactFirst(q, ui, lookup)));
     } catch (e) { /* 다음 방법 */ }
     // 3) 아이디 모양이면 프로필 조회로 한 건이라도 찾아 봅니다.
     const name = q.replace(/^@/, "").trim();

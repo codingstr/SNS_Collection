@@ -11,6 +11,12 @@
     return t.length > max ? t.slice(0, max - 1) + "…" : t;
   }
 
+  // 팔로워 수 같은 큰 수를 한국어로 짧게(1234 → "1.2천", 10560000 → "1056만"). 수가 아니면 ""
+  function fmtCount(n) {
+    if (typeof n !== "number" || !(n >= 0)) return "";
+    try { return new Intl.NumberFormat("ko-KR", { notation: "compact", maximumFractionDigits: 1 }).format(n); } catch (e) { return String(n); }
+  }
+
   // "3일 전", "2 weeks ago" 같은 상대 시각을 대략적인 날짜(ISO)로 바꿉니다.
   const UNIT_MS = {
     초: 1e3, 분: 6e4, 시간: 36e5, 일: 864e5, 주: 6048e5, 개월: 2592e6, 년: 31536e6,
@@ -361,5 +367,5 @@
     setTimeout(() => { if (document.visibilityState === "visible" || auto) reportLogin(); }, 4000);
   }
 
-  globalThis.SNS = { start, clip, relativeToIso };
+  globalThis.SNS = { start, clip, relativeToIso, fmtCount };
 })();

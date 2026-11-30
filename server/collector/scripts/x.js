@@ -1,6 +1,6 @@
 // X(트위터): 타임라인·프로필·검색 화면에 보이는 게시물을 수집합니다. 광고는 제외합니다.
 (function () {
-  const { start, clip } = SNS;
+  const { start, clip, fmtCount } = SNS;
 
   function scan() {
     const out = [];
@@ -69,6 +69,34 @@
     return list;
   }
 
+  // 사람 검색 결과 칸(UserCell)에는 팔로워 수가 화면에 안 보이므로, 그 칸을 그린 화면 프로그램(React)이 들고 있는 계정 정보에서 찾습니다.
+  // 칸에서 위쪽으로 올라가며 속성을 살펴, 아이디가 같은 계정의 followers_count를 돌려줍니다. 못 찾으면 -1
+  function followersOf(cell, handle) {
+    const want = String(handle).toLowerCase();
+    const nameOf = (o) => o.screen_name || (o.core && o.core.screen_name) || (o.legacy && o.legacy.screen_name) || "";
+    const countOf = (o) => (typeof o.followers_count === "number" ? o.followers_count : o.legacy && typeof o.legacy.followers_count === "number" ? o.legacy.followers_count : -1);
+    const look = (o, d, near) => {
+      if (!o || typeof o !== "object" || d > 5 || o instanceof Node) return -1;
+      const n = countOf(o);
+      if (n >= 0) { const sn = String(nameOf(o)).toLowerCase(); if (sn ? sn === want : near) return n; }
+      for (const k of Object.keys(o)) {
+        if (k === "children" || k === "_owner" || k.startsWith("__")) continue;
+        const v = o[k];
+        if (v && typeof v === "object") { const r = look(v, d + 1, near); if (r >= 0) return r; }
+      }
+      return -1;
+    };
+    try {
+      const key = Object.keys(cell).find((k) => k.startsWith("__reactFiber$") || k.startsWith("__reactInternalInstance$"));
+      let f = key && cell[key];
+      for (let i = 0; f && i < 40; i++, f = f.return) {
+        const r = look(f.memoizedProps, 0, i < 12);   // 아이디가 안 적힌 계정 정보는 칸 가까이에서만 믿음
+        if (r >= 0) return r;
+      }
+    } catch (e) { /* 못 찾음 */ }
+    return -1;
+  }
+
   // 이름으로 계정 검색(사람 검색 결과 화면에서 읽음). 옆의 "추천 계정" 칸은 제외하고 가운데 결과 칸만 읽습니다.
   async function search() {
     const cells = () => document.querySelectorAll('[data-testid="primaryColumn"] [data-testid="UserCell"]');
@@ -91,9 +119,11 @@
       seen.add(m[1].toLowerCase());
       const lines = String(c.innerText || "").split("\n").map((t) => t.trim()).filter(Boolean);
       const img = c.querySelector('[data-testid^="UserAvatar-Container"] img, img[src*="profile_images"]');
+      const fc = followersOf(c, m[1]);
       out.push({
         handle: m[1],
         name: clip(lines[0], 80),
+        followers: fc >= 0 ? "팔로워 " + fmtCount(fc) + "명" : "",
         desc: clip(lines.filter((l) => l !== lines[0] && !l.startsWith("@") && l !== "팔로우" && l !== "Follow" && l !== "팔로잉" && l !== "Following").join(" "), 80),
         avatar: (img && (img.currentSrc || img.src)) || "",
       });

@@ -51,13 +51,7 @@ function adAgo(ms) {
 }
 const adDate = (ms) => (ms ? new Date(ms).toLocaleString("ko-KR", { year: "numeric", month: "2-digit", day: "2-digit", hour: "2-digit", minute: "2-digit" }) : "");
 const adWhen = (ms) => el("span", { class: "ad-when", text: adAgo(ms), title: adDate(ms) });
-function adProfileUrl(a) {
-  const h = encodeURIComponent(a.handle || "");
-  if (a.platform === "youtube") return a.handle ? "https://www.youtube.com/@" + h : a.channelId ? "https://www.youtube.com/channel/" + a.channelId : "";
-  if (a.platform === "x") return a.handle ? "https://x.com/" + h : "";
-  if (a.platform === "instagram") return a.handle ? "https://www.instagram.com/" + h + "/" : "";
-  return "";
-}
+const adProfileUrl = (a) => profileUrl(a);   // core.js
 function adBtn(text, fn, cls, title) {
   const b = el("button", { type: "button", class: "ad-btn" + (cls ? " " + cls : ""), text });
   if (title) b.title = title;

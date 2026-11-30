@@ -767,7 +767,7 @@ function mediaRows(r, limit, onMore) {
     const head = el("div", { class: "sec-head" }, [srcIcon(b.k), el("span", { class: "slabel", text: [who, kind].filter(Boolean).join(" · ") || SRC_LABELS[b.k] }), el("span", { class: "n", text: shownOf(part.length, limit) })]);
     let more = null;
     if (onMore && part.length > limit) {
-      more = el("button", { type: "button", text: "전체 보기" });
+      more = el("button", { type: "button", class: "more", text: "전체 보기" });
       more.addEventListener("click", () => onMore(b.via ? b.k + "|" + b.via : b.k));
     }
     if (vid || more) head.appendChild(headActs(vid ? ytLenBar(yk) : null, more));
@@ -1033,7 +1033,7 @@ function renderList() {
       // 줄에는 최근 30개만 놓습니다. 더 있으면 '전체 보기'로 그 줄의 글을 모두 봅니다(유튜브 영상+게시물 화면은 칸마다 따로)
       let more = null;
       if (!split && shown.length > 30) {
-        more = el("button", { type: "button", text: "전체 보기" });
+        more = el("button", { type: "button", class: "more", text: "전체 보기" });
         more.addEventListener("click", () => openRow(r.key));
       }
       if (vid) head.appendChild(headActs(ytLenBar(yk), more)); else if (more) head.appendChild(more);

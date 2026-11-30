@@ -676,6 +676,7 @@ def clean_results(results) -> list:
             "handle": r["handle"] if HANDLE_OK.match(r.get("handle") or "") else "",
             "channelId": r["channelId"] if CHANNEL_OK.match(r.get("channelId") or "") else "",
             "name": _s(r.get("name"), 80), "desc": _s(r.get("desc"), 100),
+            "followers": _s(r.get("followers"), 40),   # 팔로워 수(유튜브는 구독자 수) 글자
             "avatar": avatar if avatar.startswith("https://") else "",
         }
         if c["handle"] or c["channelId"]:
