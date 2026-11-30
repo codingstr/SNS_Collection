@@ -11,6 +11,13 @@
     return t.length > max ? t.slice(0, max - 1) + "…" : t;
   }
 
+  // 줄바꿈을 살린 채로 자릅니다(본문용). 줄 안의 빈칸은 하나로, 빈 줄은 두 개까지, 앞뒤 빈칸은 지움
+  function clipLines(text, max) {
+    const t = String(text == null ? "" : text).replace(/\r\n?/g, "\n").split("\n")
+      .map((l) => l.replace(/[ \t ]+/g, " ").trim()).join("\n").replace(/\n{3,}/g, "\n\n").trim();
+    return t.length > max ? t.slice(0, max - 1) + "…" : t;
+  }
+
   // 팔로워 수 같은 큰 수를 한국어로 짧게(1234 → "1.2천", 10560000 → "1056만"). 수가 아니면 ""
   function fmtCount(n) {
     if (typeof n !== "number" || !(n >= 0)) return "";
@@ -367,5 +374,5 @@
     setTimeout(() => { if (document.visibilityState === "visible" || auto) reportLogin(); }, 4000);
   }
 
-  globalThis.SNS = { start, clip, relativeToIso, fmtCount };
+  globalThis.SNS = { start, clip, clipLines, relativeToIso, fmtCount };
 })();

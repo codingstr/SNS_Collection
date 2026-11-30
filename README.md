@@ -191,7 +191,7 @@ X·인스타는 자동 수집을 막을 수 있어서 테스트 계정이 잠길
 | `db.py` | SQLite 테이블 정의와 예전 DB 변환 |
 | `collector/runner.py` | 수집기. 작업 스레드 하나에서 Playwright로 크롬(프로필 collect·search, 고정 창 8개)을 다룸. 사용자 수집·자동 수집·검색·로그인 상태 확인, 위의 수집 규칙 |
 | `collector/winpos.py` | 화면 8분할 배치와 크롬 배율 계산, 수집용 크롬 창을 맨 뒤로 보내고 쓰던 창에 포커스를 돌려줌(윈도우 전용) |
-| `collector/scripts/` | 페이지에 넣는 수집 스크립트(`common.js` + 매체별 `youtube.js`·`x.js`·`instagram.js`) |
+| `collector/scripts/` | 페이지에 넣는 수집 스크립트(`common.js` + 매체별 `youtube.js`·`x.js`·`instagram.js`). X 본문은 화면의 자동 번역 대신 글 데이터의 원문(줄바꿈·이모지·원래 주소)으로 저장, 못 찾으면 화면 글자 |
 | `login_setup.py` | 테스트 계정 로그인용으로 크롬 프로필 두 개(collect·search)를 보통 크롬 창 4개로 엶(자동화된 브라우저는 구글 등이 로그인을 막음) |
 | `machine.py` | 컴퓨터 이름(가상환경·크롬 프로필을 컴퓨터마다 나누는 데 씀) |
 | `setup.bat` / `start.bat` / `login_setup.bat` / `admin_setup.bat` | 설치 / 서버+ngrok 실행 / 테스트 계정 로그인 / 관리자 계정 |

@@ -1710,6 +1710,8 @@ html[data-design="bento"] :is(#grid,#sResults) .row-cards > .card > .body{min-he
 html[data-design="bento"] :is(#grid,#sResults) .row-cards > .card > img{flex:none;height:128px !important;min-height:128px;max-height:128px;width:100%;object-fit:cover}
 html[data-design="bento"] :is(#grid,#sResults) .row-cards > .card .title{flex:none;display:-webkit-box !important;-webkit-box-orient:vertical;overflow:hidden;-webkit-line-clamp:7;max-height:none}
 html[data-design="bento"] :is(#grid,#sResults) .row-cards > .card:has(> img) .title{-webkit-line-clamp:2}
+/* X 글은 줄바꿈을 살려 보여 줌(수집할 때 줄바꿈을 그대로 저장) */
+html[data-design="bento"] .card[data-plat="x"] .title{white-space:pre-line}
 html[data-design="bento"] :is(#grid,#sResults) .row-cards > .card .meta{flex:none}
 /* 정보 줄은 한 줄로(좁은 상자에서 여러 줄로 접혀 고정 높이를 넘지 않게) */
 html[data-design="bento"] :is(#grid,#sResults) .row-cards > .card .meta{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}

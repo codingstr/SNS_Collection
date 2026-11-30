@@ -1,6 +1,62 @@
 // X(트위터): 타임라인·프로필·검색 화면에 보이는 게시물을 수집합니다. 광고는 제외합니다.
 (function () {
-  const { start, clip, fmtCount } = SNS;
+  const { start, clip, clipLines, fmtCount } = SNS;
+
+  // 글 본문(원문). X가 화면에 자동 번역을 띄워도, 화면 프로그램(React)이 들고 있는 글 데이터에는 원문이 그대로 있습니다.
+  // 글 칸(article)에서 위쪽으로 올라가며 글 번호가 같은 글 데이터를 찾아, 원문을 화면에 보이는 모양(줄바꿈·이모지·전체 주소)으로 만듭니다.
+  // 못 찾으면 "" → 화면 글자로 대신합니다.
+  function originalText(art, id) {
+    const unesc = (s) => s.replace(/&lt;/g, "<").replace(/&gt;/g, ">").replace(/&amp;/g, "&");
+    // 짧게 줄인 주소(t.co)를 원래 주소로, 사진·영상 주소는 본문에서 뺌
+    const fixUrls = (s, ent) => {
+      ((ent && ent.urls) || []).forEach((u) => { if (u && u.url) s = s.split(u.url).join(u.expanded_url || u.display_url || u.url); });
+      ((ent && ent.media) || []).forEach((m) => { if (m && m.url) s = s.split(m.url).join(""); });
+      return s;
+    };
+    const fromLegacy = (lg, note) => {
+      // 긴 글(note_tweet)은 전체 본문이 따로 있음
+      const nt = note && (note.note_tweet_results ? note.note_tweet_results.result : note);
+      if (nt && typeof nt.text === "string" && nt.text) return unesc(fixUrls(nt.text, nt.entity_set || nt.entities));
+      let s = lg.full_text;
+      const r = lg.display_text_range;
+      if (Array.isArray(r) && r.length === 2) s = Array.from(s).slice(r[0], r[1]).join("");   // 앞의 @답장 대상·뒤의 사진 주소 빼기(글자 단위)
+      return unesc(fixUrls(s, lg.entities));
+    };
+    const look = (o, d) => {
+      if (!o || typeof o !== "object" || d > 6 || o instanceof Node) return null;
+      if (o.id_str === id && typeof o.full_text === "string") return fromLegacy(o, o.note_tweet);
+      if (o.rest_id === id && o.legacy && typeof o.legacy.full_text === "string") return fromLegacy(o.legacy, o.note_tweet);
+      for (const k of Object.keys(o)) {
+        if (k === "children" || k === "_owner" || k.startsWith("__")) continue;
+        const v = o[k];
+        if (v && typeof v === "object") { const r = look(v, d + 1); if (r != null) return r; }
+      }
+      return null;
+    };
+    try {
+      const key = Object.keys(art).find((k) => k.startsWith("__reactFiber$") || k.startsWith("__reactInternalInstance$"));
+      let f = key && art[key];
+      for (let i = 0; f && i < 30; i++, f = f.return) {
+        const r = look(f.memoizedProps, 0);
+        if (r != null) return r;
+      }
+    } catch (e) { /* 못 찾음 */ }
+    return "";
+  }
+  // 화면에 보이는 본문 글자(원문을 못 찾았을 때). 이모지는 그림(img)이라 그 대체 글자(alt)로, 줄바꿈은 살림
+  function screenText(el) {
+    if (!el) return "";
+    let s = "";
+    const walk = (n) => {
+      if (n.nodeType === 3) { s += n.nodeValue; return; }
+      if (n.nodeType !== 1) return;
+      if (n.tagName === "IMG") { s += n.getAttribute("alt") || ""; return; }
+      if (n.tagName === "BR") { s += "\n"; return; }
+      n.childNodes.forEach(walk);
+    };
+    walk(el);
+    return s;
+  }
 
   function scan() {
     const out = [];
@@ -13,8 +69,9 @@
       const m = /^\/([^/]+)\/status\/(\d+)/.exec(link.getAttribute("href") || "");
       if (!m) return;
 
+      // 본문: 원문(자동 번역 전)을 먼저, 못 찾으면 화면 글자. 줄바꿈은 살림(서버는 300자까지 저장)
       const textEl = art.querySelector('[data-testid="tweetText"]');
-      const text = clip(textEl && textEl.innerText, 280);
+      const text = clipLines(originalText(art, m[2]) || screenText(textEl), 300);
 
       const nameBox = art.querySelector('[data-testid="User-Name"]');
       const lines = ((nameBox && nameBox.innerText) || "")

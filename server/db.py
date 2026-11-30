@@ -179,7 +179,7 @@ CREATE TABLE IF NOT EXISTS cm_reports (
   UNIQUE (reporter, post_id, comment_id)
 );
 """
-SCHEMA_VERSION = 5   # PRAGMA user_version. 한 번만 하면 되는 변환은 이 번호로 건너뜁니다.
+SCHEMA_VERSION = 6   # PRAGMA user_version. 한 번만 하면 되는 변환은 이 번호로 건너뜁니다.
 
 
 @contextmanager
@@ -274,6 +274,10 @@ def init_db():
                             keep.add("youtube:" + t["channelId"].lower())
             gone = [r[0] for r in db.execute("SELECT id FROM avatars") if r[0].lower() not in keep]
             db.executemany("DELETE FROM avatars WHERE id = ?", [(x,) for x in gone])
+        if ver < 6:
+            # X 글을 자동 번역 대신 원문(줄바꿈·이모지 포함)으로 모으게 됨: 이미 모은 X 글도 고치도록 한 번은 기간 끝까지 다시 봅니다
+            # (다시 본 글은 제목이 새 원문으로 바뀜. 이미 모은 글에서 멈추지 않게 페이지 기억만 '빈틈 있음'으로)
+            db.execute("""UPDATE coverage SET data = '{"gap": true}' WHERE url LIKE 'https://x.com/%'""")
         if ver < SCHEMA_VERSION:
             db.execute(f"PRAGMA user_version = {SCHEMA_VERSION}")
         now = int(time.time())
