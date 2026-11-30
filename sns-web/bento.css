@@ -448,6 +448,8 @@ html[data-design="bento"] header .sbox .sscope,html[data-design="bento"] header 
 /* ===== 오른쪽 열 순서: 현재 작업(위) → 사람 목록(가운데, 남는 높이를 채움) → 탭(아래) ===== */
 @media (min-width:861px){
   html[data-design="bento"] .layout{grid-template-rows:auto minmax(0,1fr) auto;height:calc(100vh - 94px);align-items:stretch}
+  /* 추적 계정 관리·커뮤니티·관리자 화면: 패널이 든 aside도 세 줄 전체를 차지(오른쪽 열이 비어도 줄 사이 간격만큼 짧아지지 않게 → 홈 글 영역과 같은 높이) */
+  html[data-design="bento"] .layout > aside{grid-row:1 / -1}
   html[data-design="bento"] #grid,html[data-design="bento"] #setPanel:not([hidden]),html[data-design="bento"] #trackPanel:not([hidden]),html[data-design="bento"] #adminPanel:not([hidden]),html[data-design="bento"] #communityPanel:not([hidden]){grid-row:1 / -1;height:100%}
   html[data-design="bento"] .workcard:not([hidden]){position:static;grid-column:2;grid-row:1;width:auto;right:auto;bottom:auto;margin:0;align-self:start}
   html[data-design="bento"] .workcard .wk-list{margin-top:6px}
