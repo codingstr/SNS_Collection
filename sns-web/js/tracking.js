@@ -201,15 +201,13 @@ function fillResults(box, platform, list) {
     }
     const add = el("button", { type: "button", text: "추가" });
     // 이미 추적 중인 계정이면 "제거", 아니면 "추가"로 보여 줍니다(누를 때마다 바뀜).
-    let armed = 0;
     const paint = () => { const on = !!findTracked(acc); add.textContent = on ? "제거" : "추가"; add.classList.toggle("rm", on); add.disabled = false; };
     paint();
     add.addEventListener("click", async () => {
       const had = findTracked(acc);
       if (had) {
-        // 제거: 모아 둔 글도 함께 지워지므로 한 번 더 눌러야 제거합니다
-        if (!armed) { add.textContent = "정말 제거?"; armed = setTimeout(() => { armed = 0; paint(); }, 4000); return; }
-        clearTimeout(armed); armed = 0; add.disabled = true;
+        // 제거: 한 번 누르면 바로 제거합니다(다시 '추가'로 되돌릴 수 있음)
+        add.disabled = true;
         await removeTrackedIds([had.id]); paint(); return;
       }
       const pk = await pickPeriod(); if (!pk) return;
