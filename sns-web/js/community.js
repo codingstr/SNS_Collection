@@ -13,7 +13,7 @@ const CM_CATS = ["일반", "질문", "소식"];
 const CM_NOTICE = "공지", CM_HOT = "인기글";
 const CM_REASONS = ["스팸·광고", "욕설·비방", "부적절한 내용", "기타"];
 const CM_IMG_MAX = 4, CM_IMG_SIDE = 1280, CM_IMG_BYTES = 650000, CM_LINK_MAX = 5, CM_TAG_MAX = 20;
-const CM_BUBBLE = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 5.5h14a1.5 1.5 0 0 1 1.5 1.5v8.5A1.5 1.5 0 0 1 19 17h-7.5L7 20.5V17H5a1.5 1.5 0 0 1-1.5-1.5V7A1.5 1.5 0 0 1 5 5.5z" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round"/></svg>';
+const CM_BUBBLE = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M21.5 11.5a9.5 9.5 0 01-13.8 8.5L2.5 21.5 4 16.6A9.5 9.5 0 1121.5 11.5z" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></svg>';
 const CM_STAR = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3.6l2.6 5.3 5.8.8-4.2 4.1 1 5.8L12 16.9l-5.2 2.7 1-5.8-4.2-4.1 5.8-.8z" fill="currentColor"/></svg>';
 
 // 보기 상태. cmView: {t:"list"} 커뮤니티 목록 / {t:"all"} 전체 / {t:"grp", key, name, ids} 그룹 / {t:"post", id} 글 하나
@@ -56,8 +56,29 @@ function cmGroups() {
   }).filter((g) => g.ids.length);
 }
 const cmAcctLabel = (t) => (t.handle ? "@" + t.handle : t.channelId || t.id.split(":").slice(1).join(":"));
-// 계정 ID가 들어 있는(홈에 보이는) 그룹
-const cmGroupOf = (id) => cmGroups().find((g) => g.ids.includes(id)) || null;
+// 계정 ID가 들어 있는(홈에 보이는) 그룹들. 한 계정이 여러 그룹에 들 수 있습니다
+const cmGroupsOf = (id) => cmGroups().filter((g) => g.ids.includes(id));
+// 그룹 고르기 메뉴: 누른 칩 아래에 작게 띄웁니다(바깥을 누르거나 Esc·스크롤하면 닫힘)
+function cmGroupMenu(anchor, groups, onPick, title) {
+  const old = document.querySelector(".cm-gmenu");
+  if (old) { const same = old._anchor === anchor; old._close(); if (same) return; }
+  const m = el("div", { class: "cm-gmenu", role: "menu", "aria-label": title || "그룹 고르기" }, [el("p", { class: "cm-gmh", text: title || "어느 그룹 커뮤니티로 갈까요?" })]);
+  groups.forEach((g) => {
+    const b = el("button", { type: "button", role: "menuitem" }, [el("span", { class: "cm-gmn", text: g.name }), el("span", { class: "cm-gmp" }, platOrder([...new Set(g.accs.map((t) => t.platform))]).map((p) => pIcon(p)))]);
+    b.addEventListener("click", (e) => { e.stopPropagation(); close(); onPick(g); });
+    m.appendChild(b);
+  });
+  const close = () => { m.remove(); document.removeEventListener("pointerdown", out, true); document.removeEventListener("keydown", esc, true); window.removeEventListener("scroll", close, true); };
+  const out = (e) => { if (!m.contains(e.target) && !anchor.contains(e.target)) close(); };
+  const esc = (e) => { if (e.key === "Escape") { e.stopPropagation(); close(); } };
+  m._anchor = anchor; m._close = close;
+  document.body.appendChild(m);
+  const r = anchor.getBoundingClientRect();
+  m.style.left = Math.max(8, Math.min(r.left, innerWidth - m.offsetWidth - 8)) + "px";
+  m.style.top = (r.bottom + 6 + m.offsetHeight > innerHeight - 8 ? r.top - 6 - m.offsetHeight : r.bottom + 6) + "px";
+  document.addEventListener("pointerdown", out, true); document.addEventListener("keydown", esc, true); window.addEventListener("scroll", close, true);
+  const first = m.querySelector("button"); if (first) first.focus();
+}
 const cmGrpView = (g) => (g ? { t: "grp", key: g.key, name: g.name, ids: g.ids } : { t: "all" });
 
 /* ---------- 화면 이동 · 주소(#c/…) ---------- */
@@ -219,9 +240,34 @@ document.addEventListener("visibilitychange", () => {
 });
 
 /* ---------- 그리기 ---------- */
+// 화면 이름(돌아가기 버튼에 씀)
+const cmViewName = (v) => (v.t === "list" ? "커뮤니티" : v.t === "all" ? "전체 커뮤니티" : v.t === "grp" ? v.name : "글") + (v.sc ? " · 스크랩" : "");
+// 왼쪽 위 돌아가기 버튼: 어디로 돌아가는지 글자로 보여 줍니다(글쓰기 → 쓰기 전 화면, 펼친 글 → 그 커뮤니티 글 목록, 커뮤니티 → 커뮤니티 목록)
+function cmBackTo() {
+  const v = cmView;
+  if (cmW) return { label: cmOpenId ? "글" : cmViewName(v), go: () => cmCloseWrite() };
+  if (v.t === "list") return null;
+  if (v.t !== "post" && cmOpenId) return { label: cmViewName(v), go: cmCloseOpen };
+  return { label: "커뮤니티", go: () => { cmQ = ""; $("cmFind").value = ""; cmGo({ t: "list" }); } };
+}
+// 펼친 글 닫기: 그 커뮤니티의 글 목록으로, 보던 자리로 돌아갑니다
+let cmListScroll = 0;
+function cmCloseOpen() {
+  cmOpenId = 0; cmReply = null; cmEditCmt = 0;
+  cmSyncHash(false);
+  cmRender();
+  requestAnimationFrame(() => { $("cmList").scrollTop = cmListScroll; });
+}
 function cmRender(loading) {
   const v = cmView, list = v.t === "list";
-  $("cmBack").hidden = list;
+  const back = cmBackTo(), panel = $("communityPanel");
+  $("cmBack").hidden = !back;
+  if (back) { $("cmBack").textContent = "← " + back.label; $("cmBack").setAttribute("aria-label", back.label + "(으)로 돌아가기"); $("cmBack").title = back.label + "(으)로 돌아가기"; }
+  // 글쓰기·수정은 따로 된 화면(목록·분류 줄을 가리고 쓰는 칸만), 글은 펼치면 그 글만 보이는 화면
+  const single = !list && v.t !== "post" && !!cmOpenId;
+  panel.classList.toggle("cm-writing", !!cmW);
+  panel.classList.toggle("cm-reading", single);
+  if (cmW) { const h = $("cmTitle"); h.textContent = cmW.edit ? "글 수정" : "글쓰기"; h.title = h.textContent; $("cmCount").textContent = ""; return; }
   $("cmCats").hidden = list || v.t === "post";
   $("cmNew").hidden = v.t === "post";   // 커뮤니티 목록에서 쓰면 전체 커뮤니티에, 스크랩만 보는 중이면 그 커뮤니티에 올라갑니다
   // 스크랩 버튼: 목록에서는 스크랩 화면으로, 전체·그룹 커뮤니티에서는 그 커뮤니티의 스크랩 글만 보기(켜고 끄기)
@@ -244,6 +290,14 @@ function cmRender(loading) {
   if (v.t !== "post") cmRenderCats();
   const box = $("cmList");
   box.textContent = ""; box.className = "cm-list";
+  if (single) {
+    // 펼친 글 하나만(목록·인기글에서 찾음). 목록에 없으면(주소로 바로 들어옴 등) 글 하나 화면으로 엽니다
+    const p = cmPosts.find((x) => x.id === cmOpenId) || cmHot.find((x) => x.id === cmOpenId);
+    $("cmCount").textContent = "";
+    if (p) { box.appendChild(cmPostEl(p, cmHot.some((x) => x.id === p.id) && !cmCat && !cmQ)); box.scrollTop = 0; return; }
+    if (loading) { box.appendChild(el("p", { class: "cm-empty", text: "불러오는 중…" })); return; }
+    const id = cmOpenId; cmOpenId = 0; cmGoPost(id); return;
+  }
   if (v.t === "post") {
     $("cmCount").textContent = "";
     if (cmMissing) {
@@ -280,7 +334,7 @@ function cmRender(loading) {
 
 function cmRenderList() {
   const box = $("cmList");
-  box.textContent = ""; box.className = "cm-list cm-grid";
+  box.textContent = ""; box.className = "cm-list cm-rows";   // 커뮤니티마다 한 줄(목록)
   const q = $("cmFind").value.trim().toLowerCase();
   const sum = cmSum || { all: null, groups: {}, scraps: 0 };
   const info = (s) => (s ? el("span", { class: "cm-cmeta", text: "글 " + s.n + "개" + (s.last ? " · " + cmAgo(s.last.at) : "") }) : el("span", { class: "cm-cmeta", text: cmSum ? "글 0개" : "…" }));
@@ -294,7 +348,7 @@ function cmRenderList() {
   const groups = cmGroups();
   // 글이 있는 그룹을 먼저(최근 글 순), 나머지는 홈 그룹 순서대로
   const at = (g) => { const s = sum.groups[g.key]; return s && s.last ? s.last.at : 0; };
-  const shown = groups.filter((g) => !q || [g.name, g.key, ...g.accs.flatMap((t) => [t.handle || "", t.channelId || "", t.group || "", PLATFORM[t.platform]])].join(" ").toLowerCase().includes(q))
+  const shown = groups.filter((g) => !q || [g.name, g.key, ...g.accs.flatMap((t) => [t.handle || "", t.channelId || "", groupsOf(t).join(" "), PLATFORM[t.platform]])].join(" ").toLowerCase().includes(q))
     .map((g, i) => ({ g, i })).sort((a, b) => at(b.g) - at(a.g) || a.i - b.i).map((x) => x.g);
   const showAll = !q || "전체 커뮤니티".includes(q);
   $("cmCount").textContent = (q ? "검색 결과 " : "") + (shown.length + (showAll ? 1 : 0)) + "개";
@@ -343,7 +397,7 @@ function cmRenderCats() {
 // 계정 태그 칩. 내가 추적 중인(홈에 보이는) 계정이면 누르면 그 그룹 커뮤니티로 갑니다.
 // addable: 내가 추적하지 않는 계정이면 옆에 '＋'(내 추적 계정에 추가)를 붙입니다(펼친 글의 태그 줄).
 function cmTagEl(t, addable) {
-  const g = cmGroupOf(t.id);
+  const gs = cmGroupsOf(t.id);
   const mine = trackedOf(t.id);
   const label = mine ? cmAcctLabel(mine) : t.label || t.id.split(":").slice(1).join(":");
   const kids = [pIcon(t.platform), el("span", { text: label })];
@@ -353,9 +407,10 @@ function cmTagEl(t, addable) {
     add.addEventListener("click", (e) => { e.stopPropagation(); cmAddTagAcct(t, label); });
     return el("span", { class: "cm-tpair" }, [chip, add]);
   }
-  if (!g) return el("span", { class: "cm-chip", title: PLATFORM[t.platform] + " " + label }, kids);
-  const b = el("button", { type: "button", class: "cm-chip go", title: g.name + " 커뮤니티로" }, kids);
-  b.addEventListener("click", (e) => { e.stopPropagation(); cmOpenGroup(g); });
+  if (!gs.length) return el("span", { class: "cm-chip", title: PLATFORM[t.platform] + " " + label }, kids);
+  // 그룹이 하나면 바로 그 커뮤니티로, 여러 그룹에 든 계정이면 고르는 메뉴
+  const b = el("button", { type: "button", class: "cm-chip go", title: gs.length === 1 ? gs[0].name + " 커뮤니티로" : "그룹 " + gs.length + "개 중 골라서 커뮤니티로", "aria-haspopup": gs.length > 1 ? "menu" : "false" }, kids);
+  b.addEventListener("click", (e) => { e.stopPropagation(); if (gs.length === 1) cmOpenGroup(gs[0]); else cmGroupMenu(b, gs, cmOpenGroup, label + " 이(가) 든 그룹"); });
   return b;
 }
 
@@ -374,9 +429,9 @@ function cmTagPanel() {
   const groups = cmGroups(), byGroup = new Map(), hiddenMine = [], others = {};
   stats.forEach((t) => {
     if (trackedOf(t.id)) {
-      const g = groups.find((x) => x.ids.includes(t.id));
-      if (g) { if (!byGroup.has(g.key)) byGroup.set(g.key, { g, list: [] }); byGroup.get(g.key).list.push(t); }
-      else hiddenMine.push(t);
+      const gs = groups.filter((x) => x.ids.includes(t.id));   // 여러 그룹에 든 계정은 그룹마다
+      gs.forEach((g) => { if (!byGroup.has(g.key)) byGroup.set(g.key, { g, list: [] }); byGroup.get(g.key).list.push(t); });
+      if (!gs.length) hiddenMine.push(t);
     } else (others[t.platform] = others[t.platform] || []).push(t);
   });
   const sec = (head, chips, cls) => el("div", { class: "cm-tsec" + (cls ? " " + cls : "") }, [head, el("div", { class: "cm-tchips" }, chips)]);
@@ -419,7 +474,7 @@ async function cmAddTagAcct(t, label) {
   const pk = await pickPeriod();
   if (!pk) return;
   acc.days = pk.days;
-  if (pk.group) acc.group = pk.group;
+  if (pk.group) { acc.group = pk.group; acc.groups = [pk.group]; }
   if (await addAccount(acc)) { toast(label + " 을(를) 추가했습니다."); cmRender(); }
 }
 function cmFilterEl() {
@@ -475,22 +530,31 @@ function cmPostEl(p, asHot) {
   // 그룹 커뮤니티 안에서는 그 그룹 계정 태그를 제목 줄에서 뺍니다(펼치면 모두 보임)
   const inView = new Set(cmView.t === "grp" ? cmView.ids : []);
   const headTags = p.tags.filter((t) => !inView.has(t.id));
-  const tagEls = headTags.slice(0, 2).map((t) => { const c = cmTagEl(t); c.classList.add("sm"); return c; });
-  if (headTags.length > 2) tagEls.push(el("span", { class: "cm-chip sm more", text: "+" + (headTags.length - 2) }));
+  const tagBox = el("span", { class: "cm-htags" });
+  if (headTags.length) {
+    const c = cmTagEl(headTags[0]); c.classList.add("sm"); tagBox.appendChild(c);
+    if (headTags.length > 1) tagBox.appendChild(el("span", { class: "cm-chip sm more", text: "+" + (headTags.length - 1) }));
+    const tip = "태그된 계정 " + headTags.length + "개\n" + headTags.map((t) => PLATFORM[t.platform] + " " + cmTagLabel(t)).join("\n");
+    tagBox.setAttribute("aria-label", tip.replace(/\n/g, ", "));
+    tagBox.addEventListener("mouseenter", () => resTip.show(tagBox, tip));
+    tagBox.addEventListener("mouseleave", () => { if (resTip.isFor(tagBox)) resTip.hide(); });
+  }
   const marks = (p.imgs.length ? "사진 " + p.imgs.length + " · " : "") + (p.links.length ? "링크 · " : "");
   const meta = el("span", { class: "cm-meta", title: cmDate(p.at) + (p.editedAt ? " · 수정 " + cmDate(p.editedAt) : ""), text: marks + p.author + " · " + cmAgo(p.at) + (p.editedAt ? " · 수정됨" : "") });
   const head = el("div", { class: "cm-head", role: "button", tabindex: "0", "aria-expanded": String(open) }, [
     el("span", { class: "cm-tag", text: asHot || (cmCat === CM_HOT && p.hot) ? CM_HOT : p.cat }),
-    el("span", { class: "cm-ttl" }, [...(cmIsNew(p) ? [el("i", { class: "cm-newdot", title: "새 글", "aria-label": "새 글" })] : []), el("b", { text: p.title }), ...(p.scrapped ? [el("span", { class: "cm-scr", title: "스크랩한 글" })] : []), ...tagEls]),
+    el("span", { class: "cm-ttl" }, [...(cmIsNew(p) ? [el("i", { class: "cm-newdot", title: "새 글", "aria-label": "새 글" })] : []), el("b", { text: p.title }), ...(p.scrapped ? [el("span", { class: "cm-scr", title: "스크랩한 글" })] : [])]),
+    tagBox,
     meta,
     el("span", { class: "cm-nums" }, [el("span", { class: "cm-lk" + (p.liked ? " on" : ""), text: "♥ " + p.likes }), el("span", { class: "cm-cn", text: "댓글 " + p.comments })]),
   ]);
   const toggle = () => {
-    if (cmView.t === "post") return;   // 글 하나 화면에서는 늘 펼친 채로
-    cmOpenId = open ? 0 : p.id; cmReply = null; cmEditCmt = 0;
+    if (cmView.t === "post" || open) return;   // 펼친 글은 그대로(닫기는 왼쪽 위 돌아가기)
+    cmListScroll = $("cmList").scrollTop;
+    cmOpenId = p.id; cmReply = null; cmEditCmt = 0;
     cmSyncHash(false);
     cmRender();
-    if (cmOpenId && !cmCmts[cmOpenId]) cmLoadCmts(cmOpenId);
+    if (!cmCmts[cmOpenId]) cmLoadCmts(cmOpenId);
   };
   head.addEventListener("click", (e) => { if (!e.target.closest("button")) toggle(); });
   head.addEventListener("keydown", (e) => { if ((e.key === "Enter" || e.key === " ") && e.target === head) { e.preventDefault(); toggle(); } });
@@ -780,7 +844,7 @@ document.addEventListener("click", (e) => {
 
 /* ---------- 글쓰기 · 수정 ---------- */
 let cmW = null; // 쓰는 중인 글: { edit: 수정하는 글 번호(새 글이면 0), tags: [{id, platform, label, lock}], imgs: [사진 주소 또는 dataURL] }
-function cmCloseWrite() { cmW = null; $("cmWrite").hidden = true; $("cmWrite").textContent = ""; $("cmWrite").classList.remove("picking"); $("cmNew").classList.remove("on"); }
+function cmCloseWrite() { const was = !!cmW; cmW = null; $("cmWrite").hidden = true; $("cmWrite").textContent = ""; $("cmWrite").classList.remove("picking"); $("cmNew").classList.remove("on"); if (was && page === "community") cmRender(); }
 // 투명한 부분이 있는 사진인지(작게 그려서 알파 값을 봄)
 function cmHasAlpha(im) {
   try {
@@ -841,7 +905,7 @@ function cmOpenWrite(opts = {}) {
   const ed = opts.edit || null;
   if (cmW && !ed && !opts.share && !cmW.edit) { $("cmWTitle").focus(); return; }
   if (cmW) cmCloseWrite();
-  const lock = !ed && cmView.t === "grp" ? cmView.ids.map((id) => trackedOf(id)).filter(Boolean) : [];
+  const lock = ed ? [] : (opts.lockIds || (cmView.t === "grp" ? cmView.ids : [])).map((id) => trackedOf(id)).filter(Boolean);
   cmW = {
     edit: ed ? ed.id : 0,
     tags: ed ? ed.tags.map((t) => ({ id: t.id, platform: t.platform, label: t.label || cmTagLabel(t) })) : lock.map((t) => ({ id: t.id, platform: t.platform, label: cmAcctLabel(t), lock: true })),
@@ -857,6 +921,7 @@ function cmOpenWrite(opts = {}) {
   const links = el("input", { id: "cmWLinks", type: "text", placeholder: "링크 (유튜브·X·인스타 등, 여러 개는 띄어쓰기로 · 최대 5개)", "aria-label": "링크", autocomplete: "off" });
   if (ed) { title.value = ed.title; text.value = ed.body; links.value = ed.links.join(" "); }
   if (opts.share) links.value = opts.share.url;
+  if (opts.groups && opts.groups.length > 1) title.placeholder = "제목 · " + opts.groups.join(", ") + " 커뮤니티에 함께 올라감";
   // 모은 글 찾아 넣기: 제목·작성자로 찾거나 주소를 붙여 넣으면 목록에서 골라 링크로 넣습니다(그 계정도 태그)
   const find = el("input", { type: "search", class: "cm-wfind", placeholder: "모은 글 찾아 넣기 (제목·작성자)", "aria-label": "모은 글 찾기", autocomplete: "off" });
   const found = el("div", { class: "cm-wfound", hidden: "" });
@@ -885,7 +950,7 @@ function cmOpenWrite(opts = {}) {
   const myAccs = () => tracked.filter((t) => t.kind !== "feed");
   const myGroups = () => {
     const m = new Map();
-    myAccs().forEach((t) => { if (t.group) { if (!m.has(t.group)) m.set(t.group, []); m.get(t.group).push(t); } });
+    myAccs().forEach((t) => groupsOf(t).forEach((g) => { if (!m.has(g)) m.set(g, []); m.get(g).push(t); }));   // 여러 그룹에 든 계정은 그룹마다
     return [...m].map(([name, accs]) => ({ name, accs }));
   };
   const hasTag = (id) => cmW.tags.some((x) => x.id === id);
@@ -957,7 +1022,7 @@ function cmOpenWrite(opts = {}) {
       const accs = q && !g.name.toLowerCase().includes(q) ? g.accs.filter(hit) : g.accs;
       tagList.appendChild(el("div", { class: "cm-tprow" }, [head, el("div", { class: "cm-tpaccs" }, accs.map(accBtn))]));
     });
-    const singles = myAccs().filter((t) => !t.group && hit(t));
+    const singles = myAccs().filter((t) => !groupsOf(t).length && hit(t));
     if (singles.length) {
       tagList.appendChild(el("p", { class: "cm-tph", text: "그룹에 없는 계정" }));
       tagList.appendChild(el("div", { class: "cm-tprow" }, [el("div", { class: "cm-tpaccs" }, singles.map(accBtn))]));
@@ -1102,20 +1167,37 @@ function cmOpenWrite(opts = {}) {
     } catch (er) { go.disabled = false; err.textContent = er.message; err.hidden = false; }
   });
   box.textContent = ""; box.appendChild(form); box.hidden = false;
+  cmRender();   // 글쓰기 화면으로(목록·분류 줄을 가림, 왼쪽 위 돌아가기는 쓰기 전 화면으로)
   drawThumbs(); drawTags();
   if (links.value) lookup();
-  if (ed) box.scrollIntoView({ block: "start", behavior: "smooth" });
-  title.focus({ preventScroll: !!ed });
+  box.scrollTop = 0;
+  title.focus();
 }
 
 /* ---------- 홈 자세히보기 → 커뮤니티에 공유 ---------- */
 // 그 글의 계정이 내 그룹에 있으면 그 그룹 커뮤니티에서, 아니면 전체 커뮤니티에서 글쓰기를 엽니다(링크·계정 태그를 채워서).
+// 그 계정이 여러 그룹에 들어 있으면 올릴 그룹을 고릅니다(여러 개 가능). 하나만 고르면 그 그룹 커뮤니티에서,
+// 여러 개면 전체 커뮤니티에서 고른 그룹들의 계정을 모두 태그해(고정) 글쓰기를 엽니다 → 고른 그룹 커뮤니티 모두에 보임.
 function cmShareItem(it) {
   if (!connected || !it) return;
   const acc = trackedOf(it.via);
-  const g = acc ? cmGroupOf(acc.id) : null;
-  cmGo(cmGrpView(g));
-  cmOpenWrite({ share: { url: it.url, item: it } });
+  const gs = acc ? cmGroupsOf(acc.id) : [];
+  const open = (chosen) => {
+    if (chosen.length <= 1) { cmGo(cmGrpView(chosen[0] || null)); cmOpenWrite({ share: { url: it.url, item: it } }); return; }
+    cmGo({ t: "all" });
+    cmOpenWrite({ share: { url: it.url, item: it }, lockIds: [...new Set(chosen.flatMap((g) => g.ids))], groups: chosen.map((g) => g.name) });
+  };
+  if (gs.length < 2) { open(gs); return; }
+  const boxes = gs.map((g) => {
+    const cb = el("input", { type: "checkbox", "aria-label": g.name });
+    cb.checked = true; cb._g = g;
+    return el("label", { class: "yh-row" }, [el("span", { class: "yh-t" }, [el("b", { text: g.name }), el("small", { text: "계정 " + g.ids.length + "개 · " + platOrder([...new Set(g.accs.map((t) => t.platform))]).map((p) => PLATFORM[p]).join("·") })]), cb]);
+  });
+  settingsBox("cmshare", "어느 그룹 커뮤니티에 공유할까요?", [el("p", { class: "hint", text: (acc ? cmAcctLabel(acc) : "이 계정") + " 이(가) 든 그룹입니다. 고른 그룹 커뮤니티 모두에 글이 올라갑니다(여러 개 가능)." }), el("div", { class: "yh-rows" }, boxes)], () => {
+    const chosen = boxes.map((b) => b.querySelector("input")).filter((c) => c.checked).map((c) => c._g);
+    if (!chosen.length) { toast("공유할 그룹을 하나 이상 고르세요.", "error"); return; }
+    open(chosen);
+  }, "글쓰기");
 }
 
 /* ---------- 버튼 연결 ---------- */
@@ -1126,7 +1208,7 @@ function cmShareItem(it) {
     else goPage("community");
     window.scrollTo(0, 0);
   });
-  $("cmBack").addEventListener("click", () => { if (cmQ || $("cmFind").value) { cmQ = ""; $("cmFind").value = ""; } cmGo({ t: "list" }); });
+  $("cmBack").addEventListener("click", () => { const b = cmBackTo(); if (b) b.go(); });
   $("cmNew").addEventListener("click", () => { if (cmW && !cmW.edit) cmCloseWrite(); else cmOpenWrite(); });
   $("cmBell").addEventListener("click", (e) => { e.stopPropagation(); cmToggleNotif(); });
   $("cmScrap").querySelector(".ic").innerHTML = CM_STAR;

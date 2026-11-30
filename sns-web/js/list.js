@@ -535,10 +535,16 @@ function enableDrag(box) {
   box.addEventListener("click", (e) => { if (moved) { e.preventDefault(); e.stopPropagation(); moved = false; } }, true);
   box.addEventListener("dragstart", (e) => e.preventDefault());
 }
-// 사람별 화면에서 한 줄의 이름: 그룹 이름, 그룹이 없으면 "매체 @계정"
-const personKey = (t) => t.group || PLATFORM[t.platform] + " @" + (t.handle || t.channelId || t.resolveUrl || "");
+// 계정의 그룹들: 한 계정이 여러 그룹에 들 수 있습니다(groups). 예전 저장값은 group 하나. group은 늘 첫 그룹으로 맞춰 둡니다(서버·예전 코드용)
+const groupsOf = (t) => (t && Array.isArray(t.groups) && t.groups.length ? t.groups : t && t.group ? [t.group] : []);
+const withGroups = (t, gs) => { const c = { ...t }; gs = [...new Set(gs.filter(Boolean))]; if (gs.length) { c.groups = gs; c.group = gs[0]; } else { delete c.groups; delete c.group; } return c; };
+const withGroup = (t, g) => withGroups(t, groupsOf(t).concat(g));
+const withoutGroup = (t, g) => withGroups(t, groupsOf(t).filter((x) => x !== g));
+// 사람별 화면에서 한 줄의 이름: 그룹 이름, 그룹이 없으면 "매체 @계정". 여러 그룹에 든 계정은 그룹마다 한 줄(keysOf)
+const personKey = (t) => groupsOf(t)[0] || PLATFORM[t.platform] + " @" + (t.handle || t.channelId || t.resolveUrl || "");
+const keysOf = (t) => (groupsOf(t).length ? groupsOf(t) : [personKey(t)]);
 // 이야기 줄·숨김 목록에 쓰는 짧은 이름: 그룹 이름, 그룹이 없으면 "@계정"
-const personLabel = (p) => (p.accs[0] && p.accs[0].group) || (p.accs[0] ? (p.accs[0].handle ? "@" + p.accs[0].handle : p.accs[0].channelId || "") : p.name);
+const personLabel = (p) => p.group || (p.accs[0] ? (p.accs[0].handle ? "@" + p.accs[0].handle : p.accs[0].channelId || "") : p.name);
 
 /* ---------- 사람(그룹) ----------
    같은 그룹 이름을 가진 계정들이 한 사람이고, 그룹이 없는 계정은 그 계정 하나가 한 사람입니다.
@@ -549,10 +555,11 @@ function peopleMap() {
   if (_peopleOf !== tracked) {
     _peopleOf = tracked; _people = new Map(); _hiddenVias = new Set();
     tracked.filter((t) => t.kind !== "feed").forEach((t) => {
-      const name = personKey(t);
-      if (!_people.has(name)) _people.set(name, { name, ids: new Set(), plats: new Set(), accs: [] });
-      const p = _people.get(name);
-      p.ids.add(t.id); p.plats.add(t.platform); p.accs.push(t);
+      keysOf(t).forEach((name) => {
+        if (!_people.has(name)) _people.set(name, { name, group: groupsOf(t).length ? name : "", notice: name === NOTICE_GROUP && isNotice(t), ids: new Set(), plats: new Set(), accs: [] });
+        const p = _people.get(name);
+        p.ids.add(t.id); p.plats.add(t.platform); p.accs.push(t);
+      });
     });
     _people.forEach((p) => {
       p.hidden = p.accs.every((t) => t.hidden);
@@ -564,10 +571,36 @@ function peopleMap() {
   }
   return _people;
 }
-function hiddenVias() { peopleMap(); return _hiddenVias; }
-// 지금 화면(홈·즐겨찾기)에 보일 수 있는 사람: 숨기지 않았고, 즐겨찾기 화면이면 즐겨찾기한 사람만
+// 공지 그룹 설정(공지 계정에 같이 적혀 있음): 보기 방식(off·new·always), 맨 위 표시
+function noticeConf() {
+  const t = tracked.find(isNotice);
+  return { mode: (t && t.nmode) || "off", top: !!(t && t.ntop) };
+}
+// 공지 그룹을 홈에 보일지: 상시 표시면 늘, '새 공지가 있을 때만'이면 안 읽은 공지 글이 있을 때만(읽으면 숨김)
+function noticeShown() {
+  const c = noticeConf();
+  if (c.mode === "always") return true;
+  if (c.mode !== "new") return false;
+  return items.some((it) => inPeriod(it) && !seen.has(it.id) && viasOf(it).some((v) => NOTICE_IDS.has(v)));
+}
+// 공지 그룹을 맨 위로(맨 위 표시를 켰을 때). isN: 줄이 공지 그룹인지
+function noticeFirst(arr, isN) {
+  if (!noticeConf().top) return arr;
+  const a = arr.filter(isN);
+  return a.length ? a.concat(arr.filter((x) => !isN(x))) : arr;
+}
+// 홈에 안 보일 계정: 숨긴 계정 + (지금 안 보일 때) 공지 계정
+function hiddenVias() {
+  peopleMap();
+  if (noticeShown()) return _hiddenVias;
+  const h = new Set(_hiddenVias);
+  NOTICE_IDS.forEach((id) => h.add(id));
+  return h;
+}
+// 지금 화면(홈·즐겨찾기)에 보일 수 있는 사람: 숨기지 않았고, 즐겨찾기 화면이면 즐겨찾기한 사람만. 공지 그룹은 보기 방식대로
 function visiblePeople() {
-  return [...peopleMap().values()].filter((p) => !p.hidden && (page !== "fav" || favs.has(p.name)));
+  const nShow = noticeShown();
+  return [...peopleMap().values()].filter((p) => !p.hidden && (!p.notice || nShow) && (page !== "fav" || favs.has(p.name)));
 }
 // 위쪽 그룹 줄에서 고른 그룹(이름). 비어 있으면 모든 그룹을 보여 줍니다.
 let storySel = new Set();
@@ -590,7 +623,7 @@ function searchMatch(list, q) {
   const words = String(q).toLowerCase().split(/\s+/).filter(Boolean);
   const hay = (it) => {
     const t = it.via ? trackedOf(it.via) : null;
-    return [it.title, it.text, it.preview, it.author, SRC_LABELS[it.source], PLATFORM[tabOf(it.source)], t && t.group, t && t.handle].filter(Boolean).join(" ").toLowerCase();
+    return [it.title, it.text, it.preview, it.author, SRC_LABELS[it.source], PLATFORM[tabOf(it.source)], t && groupsOf(t).join(" "), t && t.handle].filter(Boolean).join(" ").toLowerCase();
   };
   return list.filter((it) => searchPlats.includes(tabOf(it.source)) && (() => { const h = hay(it); return words.every((w) => h.includes(w)); })());
 }
@@ -665,7 +698,7 @@ document.addEventListener("click", (e) => { if (!e.target.closest || !e.target.c
 document.addEventListener("keydown", (e) => { if (e.key === "Escape") closePicMenu(); });
 // 이름 옆 프로필 사진. 누르면 이 사람의 계정 중 어느 사진을 쓸지 고릅니다.
 // 그룹 없는 계정 하나짜리 줄인지(이름은 내부적으로 "매체 @계정"이지만 화면에는 "@계정"과 매체 아이콘으로 보여 줌)
-function soloAcct(r) { const a = r && r.ids ? personAccounts(r) : []; return a.length === 1 && !a[0].group ? a[0] : null; }
+function soloAcct(r) { const a = r && r.ids ? personAccounts(r) : []; return a.length === 1 && !groupsOf(a[0]).length ? a[0] : null; }
 function dispName(r) { const t = soloAcct(r); return t ? (t.handle ? "@" + t.handle : t.channelId || r.name) : r.name; }
 function personAvatar(r) {
   const accs = personAccounts(r);
@@ -935,6 +968,7 @@ function renderList() {
     const sel = effSel();
     const rows = (sel.size ? vp.filter((p) => sel.has(p.name)) : vp).map((p) => ({ ...p, list: list.filter((it) => viasOf(it).some((v) => p.ids.has(v))).sort((a, b) => publishedMs(b) - publishedMs(a)) }));
     rows.sort((a, b) => (b.list[0] ? publishedMs(b.list[0]) : 0) - (a.list[0] ? publishedMs(a.list[0]) : 0));
+    rows.splice(0, rows.length, ...noticeFirst(rows, (r) => r.notice));
     // 검색 중에는 어느 그룹에도 속하지 않은 계정(피드 등)의 결과도 '그 밖의 결과'로 함께 보여줍니다(그룹을 골랐으면 그 그룹만).
     const personIds = new Set(); all.forEach((p) => p.ids.forEach((id) => personIds.add(id)));
     const others = q && page !== "fav" && !sel.size ? list.filter((it) => !viasOf(it).some((v) => personIds.has(v))) : [];
@@ -988,14 +1022,16 @@ function renderList() {
     const groups = new Map();
     const accs = homeAccounts();   // 숨긴 그룹은 빼고, 위쪽에서 그룹을 골랐으면 그 그룹만
     accs.forEach((t) => {
-      // 매체 탭에서는 그룹의 그 매체 계정이 하나여도 계정마다 줄을 두고 "그룹 · @계정"으로 씁니다
-      const split = t.group && activeTab === t.platform;
-      const key = t.group ? "g:" + t.group + (split ? "|" + t.id : "") : "a:" + t.id;
+      // 매체 탭에서는 그룹의 그 매체 계정이 하나여도 계정마다 줄을 두고 "그룹 · @계정"으로 씁니다. 여러 그룹에 든 계정은 그룹마다
       const tag = "@" + (t.handle || t.channelId || "");
-      if (!groups.has(key)) groups.set(key, { key, name: t.group ? t.group + (split ? " · " + tag : "") : PLATFORM[t.platform] + " " + tag, person: personKey(t), ids: new Set(), plats: [] });
-      const gr = groups.get(key);
-      gr.ids.add(t.id);
-      gr.plats.push(PLATFORM[t.platform]);
+      (groupsOf(t).length ? groupsOf(t) : [""]).forEach((g) => {
+        const split = g && activeTab === t.platform;
+        const key = g ? "g:" + g + (split ? "|" + t.id : "") : "a:" + t.id;
+        if (!groups.has(key)) groups.set(key, { key, name: g ? g + (split ? " · " + tag : "") : PLATFORM[t.platform] + " " + tag, person: g || personKey(t), notice: g === NOTICE_GROUP && isNotice(t), ids: new Set(), plats: [] });
+        const gr = groups.get(key);
+        gr.ids.add(t.id);
+        gr.plats.push(PLATFORM[t.platform]);
+      });
     });
     const rows = [...groups.values()].map((gr) => ({ ...gr, list: list.filter((it) => viasOf(it).some((v) => gr.ids.has(v))) }));
     const known = new Set(tracked.map((t) => t.id));
@@ -1003,6 +1039,7 @@ function renderList() {
     if (rest.length) rows.push({ key: "etc", name: "기타", plats: [], ids: new Set(), list: rest });
     rows.forEach((r) => r.list.sort((a, b) => publishedMs(b) - publishedMs(a)));
     rows.sort((a, b) => (b.list[0] ? publishedMs(b.list[0]) : 0) - (a.list[0] ? publishedMs(a.list[0]) : 0));
+    rows.splice(0, rows.length, ...noticeFirst(rows, (r) => r.notice));
     // '전체 보기'로 줄 하나를 펼친 중: 그 줄의 글을 격자로 모두 보여 줍니다(스크롤하면 이어서 그림). 탭이 바뀌었거나 그 줄이 없어졌으면 목록으로.
     const fr = rowFocus && rowFocus.tab === activeTab && rows.find((r) => r.key === rowFocus.key && r.list.length);
     if (rowFocus && !fr) rowFocus = null;

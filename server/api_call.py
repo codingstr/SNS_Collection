@@ -43,6 +43,9 @@ SID_OK = re.compile(r"^[A-Za-z0-9_-]{8,40}$")   # 화면이 검색마다 붙이�
 AVATAR_MAX = 80000                 # 계정 사진 캐시에 넣는 데이터 주소 최대 길이(글자)
 
 
+from notice import NOTICE_ACCTS, NOTICE_GROUP, NOTICE_IDS, NOTICE_MODES, with_notice
+
+
 class OpError(Exception):
     """화면에 그대로 보여 줄 오류 메시지."""
 
@@ -55,7 +58,7 @@ def load_state(db, uid: str) -> dict:
         db.execute("INSERT OR IGNORE INTO user_state(user_id) VALUES (?)", (uid,))
         row = db.execute("SELECT * FROM user_state WHERE user_id = ?", (uid,)).fetchone()
     return {
-        "tracked": json.loads(row["tracked"]),
+        "tracked": with_notice(json.loads(row["tracked"])),   # 공지 계정이 없으면 넣어서 보여 줌(저장할 때 같이 저장됨)
         "settings": json.loads(row["settings"]),
         "windowDays": row["window_days"],
         "status": json.loads(row["status"]),
@@ -68,13 +71,29 @@ def clean_tracked(lst) -> list:
     """추적 계정 목록 검사: 이상한 값은 버립니다."""
     if not isinstance(lst, list):
         raise OpError("계정 목록 형식이 올바르지 않습니다.")
-    out = []
-    for t in lst[:MAX_TRACKED]:
+    out, n = [], 0
+    notice = {a["id"]: a for a in NOTICE_ACCTS}
+    for t in lst[:MAX_TRACKED + len(NOTICE_ACCTS)]:
         if not isinstance(t, dict) or t.get("platform") not in PLATFORMS:
             continue
         tid = t.get("id")
         if not isinstance(tid, str) or len(tid) > 200:
             continue
+        if tid in notice:
+            # 공지 계정: 계정 정보·그룹은 고정, 보기 방식(nmode)·맨 위 표시(ntop)만 사용자가 정함. 완전 숨김일 때만 수집 안 함
+            if any(c.get("id") == tid for c in out):
+                continue
+            mode = t.get("nmode") if t.get("nmode") in NOTICE_MODES else "off"
+            c = {**notice[tid], "group": NOTICE_GROUP, "groups": [NOTICE_GROUP], "nmode": mode}
+            if mode == "off":
+                c["hidden"] = True
+            if t.get("ntop") is True:
+                c["ntop"] = True
+            out.append(c)
+            continue
+        if n >= MAX_TRACKED:
+            continue
+        n += 1
         if t.get("kind") == "feed":
             continue  # "내 피드"는 서버 방식에서 지원하지 않습니다(서버 테스트 계정의 피드가 되기 때문)
         c = {"id": tid, "platform": t["platform"], "handle": ""}
@@ -87,8 +106,15 @@ def clean_tracked(lst) -> list:
             c["channelId"] = t["channelId"]
         if isinstance(t.get("resolveUrl"), str) and len(t["resolveUrl"]) < 200 and RESOLVE_OK.match(t["resolveUrl"]):
             c["resolveUrl"] = t["resolveUrl"]
-        if isinstance(t.get("group"), str) and t["group"].strip():
-            c["group"] = t["group"].strip()[:30]
+        # 그룹: 한 계정이 여러 그룹에 들 수 있음(groups). 예전 화면은 group 하나만 보냄. group은 첫 그룹(예전 코드용)
+        raw = t.get("groups") if isinstance(t.get("groups"), list) else [t.get("group")]
+        groups = []
+        for g in raw[:10]:
+            g = g.strip()[:30] if isinstance(g, str) else ""
+            if g and g != NOTICE_GROUP and g not in groups:   # '공지'는 공지 계정 전용
+                groups.append(g)
+        if groups:
+            c["group"], c["groups"] = groups[0], groups
         if t.get("days") in DAYS_OK:
             c["days"] = t["days"]
         if t.get("hidden") is True:
@@ -99,7 +125,7 @@ def clean_tracked(lst) -> list:
             if off:
                 c["ytOff"] = off
         out.append(c)
-    return out
+    return with_notice(out)
 
 
 # ---------- 글 ----------

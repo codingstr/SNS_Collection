@@ -181,7 +181,7 @@ async function adAfter(msg) { if (msg) toast(msg); await adLoad(true); }
 /* ----- 사용자 상세 ----- */
 function adGroups(tracked) {
   const groups = new Map(), singles = [];
-  tracked.forEach((t) => { if (t.group) { if (!groups.has(t.group)) groups.set(t.group, []); groups.get(t.group).push(t); } else singles.push(t); });
+  tracked.forEach((t) => { const gs = groupsOf(t); if (gs.length) gs.forEach((g) => { if (!groups.has(g)) groups.set(g, []); groups.get(g).push(t); }); else singles.push(t); });   // 여러 그룹에 든 계정은 그룹마다
   return { groups, singles };
 }
 function renderAdDetail() {

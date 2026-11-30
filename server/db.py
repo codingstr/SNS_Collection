@@ -179,7 +179,7 @@ CREATE TABLE IF NOT EXISTS cm_reports (
   UNIQUE (reporter, post_id, comment_id)
 );
 """
-SCHEMA_VERSION = 6   # PRAGMA user_version. 한 번만 하면 되는 변환은 이 번호로 건너뜁니다.
+SCHEMA_VERSION = 7   # PRAGMA user_version. 한 번만 하면 되는 변환은 이 번호로 건너뜁니다.
 
 
 @contextmanager
@@ -278,6 +278,18 @@ def init_db():
             # X 글을 자동 번역 대신 원문(줄바꿈·이모지 포함)으로 모으게 됨: 이미 모은 X 글도 고치도록 한 번은 기간 끝까지 다시 봅니다
             # (다시 본 글은 제목이 새 원문으로 바뀜. 이미 모은 글에서 멈추지 않게 페이지 기억만 '빈틈 있음'으로)
             db.execute("""UPDATE coverage SET data = '{"gap": true}' WHERE url LIKE 'https://x.com/%'""")
+        if ver < 7:
+            # 공지 그룹 계정(유튜브·X·인스타, 지울 수 없음)을 모든 사용자에게 넣습니다. 처음에는 완전 숨김(수집 안 함)
+            from notice import with_notice
+            for uid, raw in db.execute("SELECT user_id, tracked FROM user_state").fetchall():
+                try:
+                    lst = json.loads(raw or "[]")
+                except ValueError:
+                    continue
+                if isinstance(lst, list):
+                    new = with_notice(lst)
+                    if len(new) != len(lst):
+                        db.execute("UPDATE user_state SET tracked = ? WHERE user_id = ?", (json.dumps(new, ensure_ascii=False), uid))
         if ver < SCHEMA_VERSION:
             db.execute(f"PRAGMA user_version = {SCHEMA_VERSION}")
         now = int(time.time())

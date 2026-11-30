@@ -93,7 +93,7 @@ def users(db):
         st = json.loads(r["status"] or "{}")
         out.append({"id": r["id"], "admin": bool(r["is_admin"]), "mustChange": bool(r["must_change"]), "createdAt": r["created_at"] * 1000,
                     "accounts": len(tracked), "hidden": sum(1 for t in tracked if t.get("hidden") is True),
-                    "groups": len({t["group"] for t in tracked if t.get("group")}), "logins": r["logins"],
+                    "groups": len({g for t in tracked for g in (t.get("groups") or ([t["group"]] if t.get("group") else []))}), "logins": r["logins"],
                     "running": bool(st.get("running")), "lastRun": st.get("lastRun") or 0, "message": st.get("message") or ""})
     return out
 
@@ -138,9 +138,10 @@ def edit_tracked(db, uid: str, p: dict):
         if isinstance(ch.get("group"), str):
             g = ch["group"].strip()[:30]
             if g:
-                c["group"] = g
+                c["group"], c["groups"] = g, [g]   # 관리자 화면의 그룹화는 그룹 하나로 맞춤
             else:
                 c.pop("group", None)
+                c.pop("groups", None)
         if "days" in ch:
             if ch["days"] in DAYS_OK:
                 c["days"] = ch["days"]
@@ -206,7 +207,7 @@ def accounts(db):
         for t in json.loads(r["tracked"] or "[]"):
             a = acc.setdefault(t.get("id"), {"id": t.get("id"), "platform": t.get("platform"), "owners": []})
             entries.setdefault(t.get("id"), []).append(t)
-            a["owners"].append({"uid": r["user_id"], "group": t.get("group") or "", "hidden": t.get("hidden") is True,
+            a["owners"].append({"uid": r["user_id"], "group": ", ".join(t.get("groups") or ([t["group"]] if t.get("group") else [])), "hidden": t.get("hidden") is True,
                                 "off": settings.get(t.get("platform")) is False, "days": t.get("days") or 0})
     for tid, a in acc.items():
         m = merged_entry(entries[tid])

@@ -39,7 +39,7 @@ function storyData() {
   });
   // 안 읽은 글이 있는 그룹을 앞으로, 그 안에서는 최근 글 순(인스타그램 스토리처럼)
   list.sort((a, b) => (b.unread.length > 0) - (a.unread.length > 0) || b.latest - a.latest);
-  return { list, sel };
+  return { list: noticeFirst(list, (s) => s.p.notice), sel };
 }
 const storySigOf = (d) => JSON.stringify([d.sel.size, d.list.map((s) => [s.p.name, s.on, s.unread.length > 0, s.chosen ? s.chosen.id : "", s.chosen && picMap[s.chosen.id] ? picMap[s.chosen.id].length : 0])]);
 
@@ -159,7 +159,7 @@ function storyBar(d) {
   bar.appendChild(modeItem(!d.sel.size));
   d.list.forEach((s) => {
     const label = personLabel(s.p);
-    const single = s.p.accs.length === 1 && !s.p.accs[0].group;   // 그룹화하지 않은 계정 하나: 어느 매체인지 작은 아이콘으로
+    const single = s.p.accs.length === 1 && !s.p.group;   // 그룹화하지 않은 계정 하나: 어느 매체인지 작은 아이콘으로
     const n = s.unread.length;
     const b = storyItem({
       face: picFace(s.chosen, label.replace(/^@/, ""), "sface"), label, on: s.on, dot: n > 0,

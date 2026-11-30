@@ -76,6 +76,8 @@ function parseAccount(platformHint, raw) {
 // 위쪽 검색창 입력 처리(글 검색)는 js/ui.js에 있습니다.
 // 추적 계정 관리 화면(고르기·그룹화·기간·숨기기·제거)은 js/manage.js에 있습니다.
 async function removeTrackedIds(ids) {
+  // 공지 계정은 지울 수 없습니다(서버도 다시 넣음)
+  if (ids.some((id) => NOTICE_IDS.has(id))) { ids = ids.filter((id) => !NOTICE_IDS.has(id)); toast("공지 그룹 계정은 지울 수 없습니다. 추적 계정 관리에서 숨김 설정을 바꿀 수 있습니다."); }
   const set = new Set(ids);
   if (!ids.length) return;
   tracked = tracked.filter((x) => !set.has(x.id));
@@ -98,10 +100,12 @@ const findTracked = (a) => tracked.find((t) => t.id === a.id || (!!a.channelId &
 function addAccount(acc) {
   const dup = findTracked(acc);
   if (dup) { toast(dup.id === acc.id ? "이미 추가된 계정입니다." : "같은 채널을 이미 " + accName(dup) + "(으)로 추가해 두었습니다.", "error"); return Promise.resolve(false); }
-  if (tracked.length >= MAX_TRACKED) { toast("계정은 최대 " + MAX_TRACKED + "개까지 추가할 수 있습니다.", "error"); return Promise.resolve(false); }
+  if (tracked.filter((t) => !isNotice(t)).length >= MAX_TRACKED) { toast("계정은 최대 " + MAX_TRACKED + "개까지 추가할 수 있습니다.", "error"); return Promise.resolve(false); }
   if (!acc.days) acc.days = 30; // 이 계정만의 가져올 기간
   // 숨긴 그룹에 넣으면 이 계정도 숨김(안 그러면 그룹 전체가 다시 보이게 됨)
-  const sameGroup = acc.group ? tracked.filter((t) => t.group === acc.group) : [];
+  if (acc.group === NOTICE_GROUP) { toast("‘" + NOTICE_GROUP + "’은 공지 계정 전용 그룹이라 쓸 수 없습니다.", "error"); return Promise.resolve(false); }
+  if (acc.group) { acc.groups = [acc.group]; }
+  const sameGroup = acc.group ? tracked.filter((t) => groupsOf(t).includes(acc.group)) : [];
   const intoHidden = sameGroup.length > 0 && sameGroup.every((t) => t.hidden);
   if (intoHidden) acc.hidden = true; else delete acc.hidden;
   const before = tracked;
@@ -139,7 +143,7 @@ function pickPeriod() {
     };
     drawPeriods();
     // 그룹: 직접 입력하거나, 이미 있는 그룹 이름을 검색해서 고릅니다.
-    const groups = Array.from(new Set(tracked.map((t) => t.group).filter(Boolean)));
+    const groups = Array.from(new Set(tracked.filter((t) => !isNotice(t)).flatMap(groupsOf)));
     const gin = el("input", { type: "text", maxlength: "30", placeholder: "그룹 이름 (선택) · 기존 그룹 검색", "aria-label": "그룹 이름", autocomplete: "off" });
     const gbox = el("div", { class: "gchips" });
     const drawGroups = () => {
@@ -303,7 +307,7 @@ $("clear").addEventListener("click", async (e) => {
 (function () {
   function groupNames() {
     const m = new Map();
-    tracked.forEach((t) => { if (t.group) m.set(t.group, (m.get(t.group) || 0) + 1); });
+    tracked.forEach((t) => { if (!isNotice(t)) groupsOf(t).forEach((g) => m.set(g, (m.get(g) || 0) + 1)); });
     return [...m.entries()].map(([name, n]) => ({ name, n }));
   }
   function attach(input) {
