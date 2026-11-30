@@ -1866,7 +1866,7 @@ html[data-design="bento"] #communityPanel .cm-headrow{flex-wrap:wrap;row-gap:10p
 html[data-design="bento"] #communityPanel #cmTitle{min-width:0;max-width:min(460px,60%);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 html[data-design="bento"] #communityPanel .cm-back{flex:none;max-width:40%;height:38px;padding:0 14px;border:0;border-radius:19px;background:var(--soft);color:var(--fg);font-size:14px;font-weight:700;line-height:1;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 html[data-design="bento"] #communityPanel .cm-back:hover{background:var(--line)}
-html[data-design="bento"] #communityPanel .cm-find{margin-left:auto;width:min(300px,100%);height:38px;border:0;border-radius:19px;background:var(--soft);color:var(--fg);padding:0 16px;font-size:13px;box-sizing:border-box}
+html[data-design="bento"] #communityPanel .cm-find{flex:1 1 160px;min-width:0;margin-left:12px;width:auto;height:38px;border:0;border-radius:19px;background:var(--soft);color:var(--fg);padding:0 16px;font-size:13px;box-sizing:border-box}
 html[data-design="bento"] #communityPanel .cm-find:focus,html[data-design="bento"] #communityPanel .cm-form input:focus,html[data-design="bento"] #communityPanel .cm-form select:focus,html[data-design="bento"] #communityPanel .cm-form textarea:focus,html[data-design="bento"] #communityPanel .cm-cform input:focus{outline:2px solid var(--accent);outline-offset:-2px}
 html[data-design="bento"] #communityPanel .cm-new{flex:none;height:38px;padding:0 18px;border:0;border-radius:19px;background:var(--accent);color:var(--accent-fg);font-weight:700;font-size:13px}
 html[data-design="bento"] #communityPanel .cm-new.on{background:var(--soft);color:var(--fg)}
@@ -2074,7 +2074,8 @@ html[data-design="bento"] .navbtn[data-badge]::after{content:attr(data-badge);po
 html[data-design="bento"] .navbtn[data-badge=""]::after{min-width:10px;width:10px;height:10px;padding:0;top:8px;right:8px}
 /* 머리줄: 알림 단추와 알림 목록(머리줄 아래로 펼침) */
 html[data-design="bento"] #communityPanel .cm-headrow{position:relative}
-html[data-design="bento"] #communityPanel .cm-bell{flex:none;display:inline-flex;align-items:center;gap:6px;height:38px;padding:0 14px;border:0;border-radius:19px;background:var(--soft);color:var(--fg);font-weight:600;font-size:13px}
+html[data-design="bento"] #communityPanel .cm-bell{flex:none;position:relative;display:inline-flex;align-items:center;justify-content:center;width:38px;height:38px;padding:0;border:0;border-radius:50%;background:var(--soft);color:var(--fg);font-weight:600;font-size:13px}   /* 종 모양 아이콘, 안 읽은 알림 수는 오른쪽 위 배지 */
+html[data-design="bento"] #communityPanel .cm-bell svg{width:20px;height:20px;display:block}
 html[data-design="bento"] #communityPanel .cm-bell:hover,html[data-design="bento"] #communityPanel .cm-bell.on{background:var(--line)}
 html[data-design="bento"] #communityPanel .cm-bell .n:empty{display:none}
 /* 커뮤니티 목록 머리줄의 스크랩 버튼(검색칸 옆, 작게) */
@@ -2087,7 +2088,7 @@ html[data-design="bento"] #communityPanel .cm-scrapbtn .ic svg{width:15px;height
 html[data-design="bento"] #communityPanel .cm-scrapbtn .n{font-weight:500;color:var(--muted);font-size:12px}
 html[data-design="bento"] #communityPanel .cm-scrapbtn .n:empty{display:none}
 html[data-design="bento"] #communityPanel .cm-find[hidden] ~ .cm-bell{margin-left:auto}
-html[data-design="bento"] #communityPanel .cm-bell .n{min-width:18px;height:18px;padding:0 5px;box-sizing:border-box;border-radius:9px;background:var(--danger);color:#fff;font-size:11px;line-height:18px;text-align:center}
+html[data-design="bento"] #communityPanel .cm-bell .n{position:absolute;top:-4px;right:-4px;min-width:18px;height:18px;padding:0 5px;box-sizing:border-box;border-radius:9px;background:var(--danger);color:#fff;font-size:11px;line-height:18px;text-align:center}
 html[data-design="bento"] #communityPanel .cm-notif{position:absolute;right:0;top:calc(100% + 6px);z-index:6;width:min(400px,100%);max-height:min(460px,70vh);overflow-y:auto;display:flex;flex-direction:column;gap:4px;padding:10px;box-sizing:border-box;border-radius:20px;background:var(--card);box-shadow:0 12px 36px rgba(40,38,35,.2),0 0 0 1px var(--line)}
 html[data-design="bento"] #communityPanel .cm-notif[hidden]{display:none}
 html[data-design="bento"] #communityPanel .cm-nhead{display:flex;align-items:baseline;gap:8px;padding:4px 8px 6px}
@@ -2103,7 +2104,7 @@ html[data-design="bento"] #communityPanel .cm-npost{overflow:hidden;text-overflo
 /* 카드의 새 글 수 · 글의 새 글 점 · 스크랩 표시 */
 html[data-design="bento"] #communityPanel .cm-newn{flex:none;padding:2px 8px;border-radius:999px;background:var(--danger);color:#fff;font-style:normal;font-size:10.5px;font-weight:700}
 html[data-design="bento"] #communityPanel .cm-newdot{flex:none;width:7px;height:7px;border-radius:50%;background:var(--danger)}
-html[data-design="bento"] #communityPanel .cm-scr{flex:none;width:12px;height:12px;background:var(--warn);-webkit-mask:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24'%3E%3Cpath d='M12 3.6l2.6 5.3 5.8.8-4.2 4.1 1 5.8L12 16.9l-5.2 2.7 1-5.8-4.2-4.1 5.8-.8z'/%3E%3C/svg%3E") center/contain no-repeat;mask:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24'%3E%3Cpath d='M12 3.6l2.6 5.3 5.8.8-4.2 4.1 1 5.8L12 16.9l-5.2 2.7 1-5.8-4.2-4.1 5.8-.8z'/%3E%3C/svg%3E") center/contain no-repeat}
+html[data-design="bento"] #communityPanel .cm-scr{flex:none;width:12px;height:12px;background:var(--warn);-webkit-mask:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24'%3E%3Cpath d='M12 3.5c.4 0 .8.2 1 .6l2 4.1 4.5.7c.9.1 1.2 1.2.6 1.8l-3.3 3.2.8 4.5c.2.9-.8 1.6-1.6 1.2L12 17.5l-4 2.1c-.8.4-1.8-.3-1.6-1.2l.8-4.5-3.3-3.2c-.6-.6-.3-1.7.6-1.8l4.5-.7 2-4.1c.2-.4.6-.6 1-.6z'/%3E%3C/svg%3E") center/contain no-repeat;mask:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24'%3E%3Cpath d='M12 3.5c.4 0 .8.2 1 .6l2 4.1 4.5.7c.9.1 1.2 1.2.6 1.8l-3.3 3.2.8 4.5c.2.9-.8 1.6-1.6 1.2L12 17.5l-4 2.1c-.8.4-1.8-.3-1.6-1.2l.8-4.5-3.3-3.2c-.6-.6-.3-1.7.6-1.8l4.5-.7 2-4.1c.2-.4.6-.6 1-.6z'/%3E%3C/svg%3E") center/contain no-repeat}
 /* 전체 커뮤니티: 태그된 계정 */
 html[data-design="bento"] #communityPanel .cm-tagbox{margin:0 0 6px;padding:4px 14px;border-radius:18px;background:var(--soft)}
 html[data-design="bento"] #communityPanel .cm-tagbox[open]{padding-bottom:14px}
@@ -2312,16 +2313,14 @@ html[data-design="bento"] #trackPanel .mg-all > .mg-ghead{position:sticky;top:-1
 html[data-design="bento"] #trackPanel .mg-accwrap.notice .mg-acc{border-style:dashed}
 html[data-design="bento"] #trackPanel .mg-group.notice{border-color:color-mix(in srgb,var(--accent) 30%,var(--line))}
 
-/* ===== 커뮤니티: 목록은 한 줄씩(팀원 버전), 글쓰기·펼친 글은 따로 된 화면, 태그는 오른쪽에 대표 하나 ===== */
-html[data-design="bento"] #communityPanel .cm-list.cm-rows{display:flex;flex-direction:column;gap:8px}
-html[data-design="bento"] #communityPanel .cm-rows .cm-comm{width:100%;border-radius:24px}
-html[data-design="bento"] #communityPanel .cm-rows .cm-cface{width:52px;height:52px;box-shadow:0 0 0 2px var(--line)}
-html[data-design="bento"] #communityPanel .cm-rows .cm-cface.all{box-shadow:none}
-html[data-design="bento"] #communityPanel .cm-rows .cm-cface .pface,html[data-design="bento"] #communityPanel .cm-rows .cm-cface.all svg{width:52px;height:52px}
+/* ===== 커뮤니티: 글쓰기·펼친 글은 따로 된 화면, 태그는 오른쪽에 대표 하나 ===== */
 html[data-design="bento"] #communityPanel.cm-writing #cmCats,html[data-design="bento"] #communityPanel.cm-writing #cmList,html[data-design="bento"] #communityPanel.cm-writing #cmFind,html[data-design="bento"] #communityPanel.cm-writing #cmScrap,html[data-design="bento"] #communityPanel.cm-writing #cmBell,html[data-design="bento"] #communityPanel.cm-writing #cmNew,html[data-design="bento"] #communityPanel.cm-writing #cmCount{display:none !important}
 html[data-design="bento"] #communityPanel.cm-writing .cm-write{flex:1 1 auto;max-height:none;min-height:0;overflow-y:auto;margin:0}
-html[data-design="bento"] #communityPanel.cm-reading #cmCats,html[data-design="bento"] #communityPanel.cm-reading #cmFind,html[data-design="bento"] #communityPanel.cm-reading #cmScrap,html[data-design="bento"] #communityPanel.cm-reading #cmNew{display:none !important}
-html[data-design="bento"] #communityPanel.cm-reading #cmBell{margin-left:auto}   /* 글 페이지: 알림은 오른쪽 끝, 글쓰기 버튼은 없음 */
+html[data-design="bento"] #communityPanel.cm-reading #cmCats,html[data-design="bento"] #communityPanel.cm-reading #cmFind,html[data-design="bento"] #communityPanel.cm-reading #cmNew{display:none !important}
+html[data-design="bento"] #communityPanel.cm-reading #cmScrap{margin-left:auto}
+html[data-design="bento"] #communityPanel.cm-reading #cmBell{margin-left:0}   /* 글 페이지: 오른쪽 끝에 스크랩·알림, 글쓰기 버튼은 없음 */
+html[data-design="bento"] #communityPanel .cm-scract{display:inline-flex;align-items:center;gap:5px}
+html[data-design="bento"] #communityPanel .cm-scract svg{width:15px;height:15px;display:block;color:var(--warn)}
 html[data-design="bento"] #communityPanel.cm-reading .cm-post.open .cm-head{cursor:default}
 html[data-design="bento"] #communityPanel .cm-htags{display:inline-flex;align-items:center;gap:4px;min-width:0;max-width:220px}
 html[data-design="bento"] #communityPanel .cm-htags:empty{display:none}

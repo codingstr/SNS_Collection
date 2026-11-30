@@ -14,7 +14,9 @@ const CM_NOTICE = "공지", CM_HOT = "인기글";
 const CM_REASONS = ["스팸·광고", "욕설·비방", "부적절한 내용", "기타"];
 const CM_IMG_MAX = 4, CM_IMG_SIDE = 1280, CM_IMG_BYTES = 650000, CM_LINK_MAX = 5, CM_TAG_MAX = 20;
 const CM_BUBBLE = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M21.5 11.5a9.5 9.5 0 01-13.8 8.5L2.5 21.5 4 16.6A9.5 9.5 0 1121.5 11.5z" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></svg>';
-const CM_STAR = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3.6l2.6 5.3 5.8.8-4.2 4.1 1 5.8L12 16.9l-5.2 2.7 1-5.8-4.2-4.1 5.8-.8z" fill="currentColor"/></svg>';
+// 스크랩 별: 즐겨찾기(왼쪽 메뉴) 아이콘과 같은 둥근 별. 채운 별(스크랩함) / 빈 별(안 함)
+const CM_STAR = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3.5c.4 0 .8.2 1 .6l2 4.1 4.5.7c.9.1 1.2 1.2.6 1.8l-3.3 3.2.8 4.5c.2.9-.8 1.6-1.6 1.2L12 17.5l-4 2.1c-.8.4-1.8-.3-1.6-1.2l.8-4.5-3.3-3.2c-.6-.6-.3-1.7.6-1.8l4.5-.7 2-4.1c.2-.4.6-.6 1-.6z" fill="currentColor" stroke="currentColor" stroke-width="2" stroke-linejoin="round"/></svg>';
+const CM_STAR_O = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3.5c.4 0 .8.2 1 .6l2 4.1 4.5.7c.9.1 1.2 1.2.6 1.8l-3.3 3.2.8 4.5c.2.9-.8 1.6-1.6 1.2L12 17.5l-4 2.1c-.8.4-1.8-.3-1.6-1.2l.8-4.5-3.3-3.2c-.6-.6-.3-1.7.6-1.8l4.5-.7 2-4.1c.2-.4.6-.6 1-.6z" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round"/></svg>';
 
 // 보기 상태. cmView: {t:"list"} 커뮤니티 목록 / {t:"all"} 전체 / {t:"grp", key, name, ids} 그룹 / {t:"post", id} 글 하나
 // 전체·그룹 보기에 sc: true가 붙으면 그 커뮤니티 글 중 내가 스크랩한 글만 봅니다(머리줄의 스크랩 버튼).
@@ -250,6 +252,23 @@ function cmBackTo() {
   if (v.t !== "post" && cmOpenId) return { label: cmViewName(v), go: cmCloseOpen };
   return { label: "커뮤니티", go: () => { cmQ = ""; $("cmFind").value = ""; cmGo({ t: "list" }); } };
 }
+// 지금 보고 있는 글(글 화면일 때): 펼친 글, 또는 글 하나 화면의 글
+function cmCurPost() {
+  if (cmW || cmView.t === "list" || !cmOpenId) return null;
+  return cmPosts.find((x) => x.id === cmOpenId) || cmHot.find((x) => x.id === cmOpenId) || null;
+}
+// 스크랩하기/빼기(글 아래 버튼·글 화면 머리줄 버튼)
+async function cmScrapToggle(p, btn) {
+  if (btn) btn.disabled = true;
+  try {
+    const r = await cmCall("scrap", { id: p.id, on: !p.scrapped });
+    cmPatch(p.id, r); Object.assign(p, r);
+    toast(r.scrapped ? "스크랩했습니다. 커뮤니티 목록 위쪽의 ‘스크랩’에서 볼 수 있습니다." : "스크랩에서 뺐습니다.");
+    if (cmView.sc && !r.scrapped) { cmPosts = cmPosts.filter((x) => x.id !== p.id); cmOpenId = 0; cmCounts[cmCat] = Math.max(0, (cmCounts[cmCat] || 1) - 1); cmSyncHash(false); }
+    cmRender();
+  } catch (e) { showErr(e); }
+  finally { if (btn) btn.disabled = false; }   // 머리줄 버튼은 다시 그려지지 않으므로 직접 풀어 줌
+}
 // 펼친 글 닫기: 그 커뮤니티의 글 목록으로, 보던 자리로 돌아갑니다
 let cmListScroll = 0;
 function cmCloseOpen() {
@@ -266,15 +285,24 @@ function cmRender(loading) {
   // 글쓰기·수정은 따로 된 화면(목록·분류 줄을 가리고 쓰는 칸만), 글은 펼치면 그 글만 보이는 화면
   const single = !list && v.t !== "post" && !!cmOpenId;
   panel.classList.toggle("cm-writing", !!cmW);
-  panel.classList.toggle("cm-reading", single);
+  panel.classList.toggle("cm-reading", single || v.t === "post");   // 글 화면(펼친 글·글 하나): 머리줄 오른쪽에 스크랩·알림만
   if (cmW) { const h = $("cmTitle"); h.textContent = cmW.edit ? "글 수정" : "글쓰기"; h.title = h.textContent; $("cmCount").textContent = ""; return; }
   $("cmCats").hidden = list || v.t === "post";
   $("cmNew").hidden = v.t === "post";   // 커뮤니티 목록에서 쓰면 전체 커뮤니티에, 스크랩만 보는 중이면 그 커뮤니티에 올라갑니다
   // 스크랩 버튼: 목록에서는 스크랩 화면으로, 전체·그룹 커뮤니티에서는 그 커뮤니티의 스크랩 글만 보기(켜고 끄기)
-  const sb = $("cmScrap"), inComm = v.t === "all" || v.t === "grp";
-  sb.hidden = !list && !inComm;
-  sb.classList.toggle("on", !!v.sc);
-  if (inComm) {
+  const sb = $("cmScrap"), inComm = (v.t === "all" || v.t === "grp") && !single;
+  const cur = cmCurPost();
+  sb.hidden = !list && !inComm && !cur;
+  sb.classList.toggle("on", cur ? !!cur.scrapped : !!v.sc);
+  sb.querySelector(".ic").innerHTML = cur && !cur.scrapped ? CM_STAR_O : CM_STAR;
+  sb.querySelector(".t").textContent = cur && cur.scrapped ? "스크랩함" : "스크랩";
+  if (cur) {
+    // 글 화면(알림 옆): 이 글을 스크랩하기/빼기
+    sb.setAttribute("aria-pressed", String(!!cur.scrapped));
+    sb.querySelector(".n").textContent = "";
+    sb.setAttribute("aria-label", cur.scrapped ? "이 글 스크랩에서 빼기" : "이 글 스크랩하기");
+    sb.title = cur.scrapped ? "스크랩에서 빼기" : "나중에 볼 글로 모아 두기";
+  } else if (inComm) {
     sb.setAttribute("aria-pressed", String(!!v.sc));
     sb.querySelector(".n").textContent = "";
     sb.setAttribute("aria-label", v.sc ? "스크랩만 보기 끄기" : "이 커뮤니티의 스크랩한 글만 보기");
@@ -334,7 +362,7 @@ function cmRender(loading) {
 
 function cmRenderList() {
   const box = $("cmList");
-  box.textContent = ""; box.className = "cm-list cm-rows";   // 커뮤니티마다 한 줄(목록)
+  box.textContent = ""; box.className = "cm-list cm-grid";   // 커뮤니티마다 카드 하나(화면이 좁으면 한 줄에 하나씩)
   const q = $("cmFind").value.trim().toLowerCase();
   const sum = cmSum || { all: null, groups: {}, scraps: 0 };
   const info = (s) => (s ? el("span", { class: "cm-cmeta", text: "글 " + s.n + "개" + (s.last ? " · " + cmAgo(s.last.at) : "") }) : el("span", { class: "cm-cmeta", text: cmSum ? "글 0개" : "…" }));
@@ -587,17 +615,10 @@ function cmOpenEl(p) {
     try { const r = await cmCall("like", { id: p.id, on: !p.liked }); Object.assign(p, r); cmPatch(p.id, r); toast(r.liked ? "좋아요를 눌렀습니다." : "좋아요를 취소했습니다."); cmRender(); }
     catch (e) { like.disabled = false; showErr(e); }
   });
-  const scr = el("button", { type: "button", class: "cm-act" + (p.scrapped ? " on" : ""), "aria-pressed": String(p.scrapped), text: p.scrapped ? "★ 스크랩함" : "☆ 스크랩", title: p.scrapped ? "스크랩에서 빼기" : "나중에 볼 글로 모아 두기(커뮤니티 목록 위쪽의 ‘스크랩’)" });
-  scr.addEventListener("click", async () => {
-    scr.disabled = true;
-    try {
-      const r = await cmCall("scrap", { id: p.id, on: !p.scrapped });
-      cmPatch(p.id, r); Object.assign(p, r);
-      toast(r.scrapped ? "스크랩했습니다. 커뮤니티 목록 위쪽의 ‘스크랩’에서 볼 수 있습니다." : "스크랩에서 뺐습니다.");
-      if (cmView.sc && !r.scrapped) { cmPosts = cmPosts.filter((x) => x.id !== p.id); cmOpenId = 0; cmCounts[cmCat] = Math.max(0, (cmCounts[cmCat] || 1) - 1); cmSyncHash(false); }
-      cmRender();
-    } catch (e) { scr.disabled = false; showErr(e); }
-  });
+  const scr = el("button", { type: "button", class: "cm-act cm-scract" + (p.scrapped ? " on" : ""), "aria-pressed": String(p.scrapped), title: p.scrapped ? "스크랩에서 빼기" : "나중에 볼 글로 모아 두기(커뮤니티 목록 위쪽의 ‘스크랩’)" });
+  scr.innerHTML = p.scrapped ? CM_STAR : CM_STAR_O;
+  scr.appendChild(document.createTextNode(p.scrapped ? "스크랩함" : "스크랩"));
+  scr.addEventListener("click", () => cmScrapToggle(p, scr));
   const copy = el("button", { type: "button", class: "cm-act", text: "링크 복사", title: "이 글의 주소를 복사합니다(받은 사람이 누르면 이 글이 바로 열림)" });
   copy.addEventListener("click", async () => {
     const u = cmPostUrl(p.id);
@@ -1214,6 +1235,8 @@ function cmShareItem(it) {
   $("cmScrap").querySelector(".ic").innerHTML = CM_STAR;
   $("cmScrap").addEventListener("click", () => {
     const v = cmView;
+    const cur = cmCurPost();
+    if (cur) { cmScrapToggle(cur, $("cmScrap")); return; }   // 글 화면: 이 글 스크랩하기/빼기
     if (v.t === "all" || v.t === "grp") { const n = { ...v }; if (v.sc) delete n.sc; else n.sc = true; cmGo(n); }
     else cmGo({ t: "all", sc: true });   // 커뮤니티 목록에서는 전체 커뮤니티의 스크랩(#c/all/s)으로
   });
