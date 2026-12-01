@@ -126,7 +126,7 @@ def handle(db, act: str, body: dict, ip: str):
                 )
             except sqlite3.IntegrityError:
                 return fail(409, "이미 사용 중인 아이디입니다.")
-            return 200, {"ok": True, "session": new_session(db, uid, 0), "id": uid}
+            return 200, {"ok": True, "id": uid}   # 가입만 합니다. 로그인은 사용자가 따로(세션을 만들지 않음)
 
         if rl_blocked(db, f"login:{ip}:{uid}", RL_LOGIN_ID) or rl_blocked(db, "loginip:" + ip, RL_LOGIN_IP):
             return fail(429, "로그인 실패가 너무 많습니다. 15분 뒤에 다시 하세요.")

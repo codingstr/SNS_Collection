@@ -559,7 +559,7 @@ $("navAdmin").addEventListener("click", () => { goPage("admin"); window.scrollTo
 })();
 
 /* ---------- 오른쪽 그룹 목록(#sidePeople)의 세로 스크롤바 ----------
-   머리글('모든 항목 n개')은 고정이고 그 아래 목록(.pbar)만 스크롤됩니다(bento.css).
+   머리글(고른 항목 · 선택 풀기, 고른 것이 있을 때만)은 고정이고 그 아래 목록(.pbar)만 스크롤됩니다(bento.css).
    가운데 글 영역 막대(#vbar)와 같은 모양(바탕 없이 손잡이만, 폭 6px·마우스를 올리면 10px)으로 목록 오른쪽 끝에 그립니다.
    목록을 스크롤할 때만 보이고, 멈추면 잠시 뒤 사라집니다(막대 위에 마우스가 있거나 끄는 동안은 남음).
    손잡이 길이는 보이는 비율만큼(짧은 목록이라 고정 길이보다 위치를 알기 쉬움). 목록은 다시 그릴 때마다 새로 만들어지므로 그때그때 찾습니다. */
@@ -644,6 +644,56 @@ $("navAdmin").addEventListener("click", () => { goPage("admin"); window.scrollTo
   })).observe(document.body, { childList: true, subtree: true, attributes: true, attributeFilter: ["title"] });
 })();
 
+/* ---------- 홈·즐겨찾기 오른쪽 열 높이 나누기(넓은 화면, bento.css '오른쪽 열(v484)') ----------
+   보기 막대·매체 탭은 고정 높이. 남는 높이를 그룹 목록과 현재 작업 카드가 나눕니다:
+   ① 그룹 목록 칸 = 들어 있는 개수만큼(적어도 열 높이의 30%, 카드 최소 높이는 남김) ② 카드 = 남는 높이, 최대 크기까지 ③ 그래도 남으면 그룹 목록 칸.
+   목록 상자는 내용만큼만 크고(bento.css), 칸의 남는 부분은 목록 상자와 카드 사이 여백이 됩니다.
+   결과는 .layout의 --sp-h(그룹 목록 칸 높이)로 넘기고, 카드 줄은 그리드가 나머지(1fr)로 채웁니다. 창 높이 640px 이하는 CSS대로(목록이 나머지). */
+(() => {
+  const lay = document.querySelector(".layout"), sp = $("sidePeople"), wc = $("workCard"), main = document.querySelector(".layout main");
+  if (!lay || !sp || !wc || !main) return;
+  const low = window.matchMedia("(max-height:640px)");
+  let raf = 0;
+  // 그룹 목록 상자의 내용 높이(스크롤 안 될 때의 높이): 안쪽 여백 + 머리글 + 버튼들
+  const listNeed = () => {
+    const cs = getComputedStyle(sp), gap = parseFloat(cs.rowGap) || 0;
+    let h = (parseFloat(cs.paddingTop) || 0) + (parseFloat(cs.paddingBottom) || 0);
+    const kids = [...sp.children].filter((k) => k.offsetParent !== null);
+    kids.forEach((k, i) => {
+      if (i) h += gap;
+      if (k.classList.contains("pbar") && k.children.length) {
+        const a = k.firstElementChild.getBoundingClientRect(), b = k.lastElementChild.getBoundingClientRect();
+        const pc = getComputedStyle(k);
+        h += b.bottom - a.top + (parseFloat(pc.paddingTop) || 0) + (parseFloat(pc.paddingBottom) || 0);
+      } else h += k.offsetHeight;
+    });
+    return h;
+  };
+  const fit = () => {
+    raf = 0;
+    const on = window.innerWidth >= 861 && !low.matches && !main.hidden && !wc.hidden && wc.offsetParent !== null;
+    if (!on) { lay.style.removeProperty("--sp-h"); return; }
+    const lc = getComputedStyle(lay), gap = parseFloat(lc.rowGap) || 0;
+    const fixed = $("newFilter").offsetHeight + $("tabs").offsetHeight + 3 * gap;
+    const avail = lay.clientHeight - (parseFloat(lc.paddingTop) || 0) - (parseFloat(lc.paddingBottom) || 0) - fixed;
+    const ws = getComputedStyle(wc), mt = parseFloat(ws.marginTop) || 0;
+    const wMin = (parseFloat(ws.minHeight) || 0) + mt, wMax = (parseFloat(ws.maxHeight) || Infinity) + mt;
+    const minList = lay.clientHeight * 0.3;
+    let list = Math.min(Math.max(sp.hidden ? 0 : listNeed(), minList), avail - wMin);
+    const card = Math.min(wMax, avail - list);
+    list = Math.max(0, Math.floor(avail - card));
+    const v = list + "px";
+    if (lay.style.getPropertyValue("--sp-h") !== v) lay.style.setProperty("--sp-h", v);
+  };
+  const q = () => { if (!raf) raf = requestAnimationFrame(fit); setTimeout(() => { if (raf) { cancelAnimationFrame(raf); fit(); } }, 200); };
+  window.addEventListener("resize", q);
+  low.addEventListener && low.addEventListener("change", q);
+  if (window.ResizeObserver) new ResizeObserver(q).observe(lay);
+  new MutationObserver(q).observe(sp, { childList: true, subtree: true, attributes: true, attributeFilter: ["hidden"] });
+  new MutationObserver(q).observe(main, { attributes: true, attributeFilter: ["hidden"] });
+  q();
+})();
+
 // 오른쪽 열 맨 아래의 "현재 작업" 카드 바로 위에, 상단 버튼 줄(.toolbar)이 붙어 보이도록 위치를 맞춥니다(넓은 화면에서만).
 (() => {
   const tb = document.querySelector("header .toolbar"), wc = document.getElementById("workCard"), lay = document.querySelector(".layout");
@@ -702,7 +752,7 @@ $("navAdmin").addEventListener("click", () => { goPage("admin"); window.scrollTo
     { sel: ["#navFav"], t: "즐겨찾기", d: "☆를 눌러 둔 사람의 글만 모아서 봅니다." },
     { sel: ["#navCommunity"], t: "커뮤니티", d: "모든 사용자가 같이 쓰는 게시판이에요. 그룹마다 커뮤니티가 있고, 글에 계정을 태그하면 그 계정을 추적하는 사람들의 그룹 커뮤니티에 함께 보입니다. 홈의 그룹 이름 옆 말풍선 버튼으로도 갈 수 있어요." },
     { sel: ["#navManage"], t: "추적 계정 관리", d: "그룹별 카드에서 계정을 골라 가져올 기간·그룹을 정하거나, 숨기거나 제거하는 화면이에요. 그룹 이름을 누르면 그 그룹의 계정이 한꺼번에 골라져요. 숨긴 그룹은 홈에 안 나오고 글도 모으지 않아요. 계정 추가는 위쪽 검색창에서 해요." },
-    { sel: ["#themeSwitch"], pad: 6, t: "화이트/다크 모드", d: "처음에는 기기 설정(화이트/다크)을 따라요. 누르면 밝은 화면과 어두운 화면 중 하나로 고정되고, 우클릭(휴대폰·태블릿은 길게 누르기)하면 다시 기기 설정을 따라요. 동그라미가 위에 있으면 화이트, 아래에 있으면 다크이고, 기기 설정을 따르는 중에는 동그라미 속이 비어 보여요." },
+    { sel: ["#themeSwitch"], pad: 6, t: "화이트/다크 모드", d: "처음에는 기기 설정(화이트/다크)을 따라요. 누르면 밝은 화면과 어두운 화면 중 하나로 고정되고, 우클릭(휴대폰·태블릿은 길게 누르기)하면 다시 기기 설정을 따라요. 동그라미가 위에 있으면 화이트(동그라미 안에 해), 아래에 있으면 다크(달)이고, 기기 설정을 따르는 중에는 동그라미 속이 비어 보여요." },
     { sel: ["#connAcct"], t: "계정 메뉴", d: "계정 관리(비밀번호 변경·계정 삭제), 사용 설명 다시 보기(지금 보는 이 안내), 수집한 글 모두 삭제, 로그아웃이 들어 있어요." },
   ];
   const NEW_KEY = "snsTourNew";   // 방금 가입한 아이디
@@ -816,9 +866,10 @@ $("navAdmin").addEventListener("click", () => { goPage("admin"); window.scrollTo
   const bar = el("div", { id: "hbar", "aria-hidden": "true" }, [el("i")]);
   const thumb = bar.firstChild;
   document.body.appendChild(bar);
-  let cur = null, overRow = false, overBar = false, drag = null, hideT = 0;
+  let cur = null, want = false, overRow = false, overBar = false, drag = null, hideT = 0, goneT = 0;   // want: 보여야 하는 중(숨기기 전)
   const scrollable = (r) => r && r.isConnected && r.offsetParent !== null && r.scrollWidth > r.clientWidth + 1;
-  const place = () => {
+  // reveal: 보이게 할 때(true) / 자리만 맞출 때(false: 사라지는 중이면 사라지는 채로 줄을 따라감)
+  const place = (reveal) => {
     if (!scrollable(cur)) { bar.classList.remove("on"); return; }
     const wrap = cur.closest(".storywrap") || (cur.closest("#grid") && cur.closest("#grid").querySelector(":scope > .storywrap"));
     const folded = typeof islandFolded === "function" && islandFolded(wrap);
@@ -842,14 +893,20 @@ $("navAdmin").addEventListener("click", () => { goPage("admin"); window.scrollTo
     const mx = cur.scrollWidth - cur.clientWidth;
     thumb.style.width = tw + "px";
     thumb.style.transform = "translateX(" + ((width - tw) * (mx > 0 ? cur.scrollLeft / mx : 0)) + "px)";
-    bar.classList.add("on");
+    if (reveal) bar.classList.add("on");
   };
-  const update = () => place();   // 스크롤 이벤트는 화면을 그릴 때마다 한 번꼴이라 바로 맞춰도 가볍습니다
+  const update = () => place(want);   // 스크롤 이벤트는 화면을 그릴 때마다 한 번꼴이라 바로 맞춰도 가볍습니다
+  // 숨길 때: 흐려지는 동안(style.css의 opacity .2s)에도 대상 줄을 기억해 두어, 그사이 세로로 스크롤하면 막대가 줄을 따라갑니다
+  // (예전에는 숨기자마자 대상을 잊어 흐려지는 막대가 제자리에 잠깐 남았음)
   const hideLater = (ms) => {
     clearTimeout(hideT);
-    hideT = setTimeout(() => { if (!overRow && !overBar && !drag) { bar.classList.remove("on"); cur = null; } }, ms);
+    hideT = setTimeout(() => {
+      if (overRow || overBar || drag) return;
+      want = false; bar.classList.remove("on");
+      clearTimeout(goneT); goneT = setTimeout(() => { if (!bar.classList.contains("on")) cur = null; }, 300);
+    }, ms);
   };
-  const show = (r) => { if (!scrollable(r)) return; cur = r; clearTimeout(hideT); update(); };
+  const show = (r) => { if (!scrollable(r)) return; cur = r; want = true; clearTimeout(hideT); clearTimeout(goneT); place(true); };
   document.addEventListener("pointerover", (e) => {
     if (e.pointerType === "touch") return;
     const r = e.target.closest ? e.target.closest(SEL) : null;

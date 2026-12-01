@@ -42,7 +42,6 @@ html[data-design="bento"] header .sbox .sscope{width:48px;height:48px;min-width:
 html[data-design="bento"] header .sbox .sscope .sicons,html[data-design="bento"] header .sbox .sscope .sicons .si,html[data-design="bento"] header .sbox .sscope .si>img{width:100%;height:100%;border-radius:20px}
 html[data-design="bento"] header .sbox #q,html[data-design="bento"] header .sbox:focus-within #q,html[data-design="bento"] header .sbox #q:focus{height:60px;border:0;border-radius:0;padding:0 16px;background:transparent;box-shadow:none;font-size:15px}
 html[data-design="bento"] header .sbox .sgo{position:static;margin:6px;width:48px;height:48px;min-width:48px;border-radius:20px;background:var(--soft);box-shadow:none}
-html[data-design="bento"] .smenu{left:6px;border:0;border-radius:22px;box-shadow:var(--shadow);top:calc(100% + 8px)}
 html[data-design="bento"] .sopt{border-radius:18px}
 html[data-design="bento"] .sopt .si.lg{border-radius:14px}
 html[data-design="bento"] .sresults{border:0;border-radius:26px;box-shadow:var(--shadow)}
@@ -250,15 +249,16 @@ html[data-theme="dark"]{--ouro-bg:#262523}
 }
 
 /* 레일 아래쪽: 화이트/다크 스위치(계정 버튼 바로 위). 세로 알약 안의 동그라미 손잡이가 지금 테마 쪽(화이트=위, 다크=아래)에 있고,
-   반대쪽에 바꿀 테마의 아이콘(화이트일 때 달, 다크일 때 해). 기기 설정을 따르는 중이면 손잡이를 속이 빈 고리로(data-theme-auto) */
+   손잡이 안에 지금 테마의 아이콘(화이트일 때 해, 다크일 때 달). 기기 설정을 따르는 중이면 손잡이를 속이 빈 고리로(data-theme-auto) */
 @media (min-width:861px){
   html[data-design="bento"] .themeswitch{display:block;position:fixed;left:22px;z-index:3;width:56px;height:112px;padding:0;border:0;border-radius:28px;overflow:hidden;cursor:pointer;background:var(--soft);--ti:#34322f;box-shadow:inset 0 0 0 3px #f5f4f2,inset 0 3px 8px rgba(0,0,0,.22)}
   html[data-design="bento"][data-theme="dark"] .themeswitch{--ti:#e8e6e1;box-shadow:inset 0 0 0 3px #2b2a28,inset 0 3px 8px rgba(0,0,0,.35)}
   html[data-design="bento"] .themeswitch .knob{position:absolute;left:5px;top:5px;width:46px;height:46px;box-sizing:border-box;border-radius:50%;background:var(--ti);transition:top .4s cubic-bezier(.5,0,.2,1),background .2s}
   html[data-design="bento"][data-theme="dark"] .themeswitch .knob{top:61px}
   html[data-design="bento"][data-theme-auto] .themeswitch .knob{background:transparent;border:4px solid var(--ti)}
-  html[data-design="bento"] .themeswitch::after{content:"";position:absolute;left:50%;width:26px;height:26px;margin-left:-13px;bottom:16px;background:var(--ti);-webkit-mask:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24'%3E%3Cpath d='M20.5 14.2A8.5 8.5 0 019.8 3.5a8.5 8.5 0 1010.7 10.7z'/%3E%3C/svg%3E") center/contain no-repeat;mask:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24'%3E%3Cpath d='M20.5 14.2A8.5 8.5 0 019.8 3.5a8.5 8.5 0 1010.7 10.7z'/%3E%3C/svg%3E") center/contain no-repeat}
-  html[data-design="bento"][data-theme="dark"] .themeswitch::after{bottom:auto;top:16px;-webkit-mask-image:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24'%3E%3Ccircle cx='12' cy='12' r='4.6'/%3E%3Cpath d='M12 1.5v3M12 19.5v3M1.5 12h3M19.5 12h3M4.6 4.6l2.1 2.1M17.3 17.3l2.1 2.1M4.6 19.4l2.1-2.1M17.3 6.7l2.1-2.1' stroke='black' stroke-width='1.8' stroke-linecap='round'/%3E%3C/svg%3E");mask-image:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24'%3E%3Ccircle cx='12' cy='12' r='4.6'/%3E%3Cpath d='M12 1.5v3M12 19.5v3M1.5 12h3M19.5 12h3M4.6 4.6l2.1 2.1M17.3 17.3l2.1 2.1M4.6 19.4l2.1-2.1M17.3 6.7l2.1-2.1' stroke='black' stroke-width='1.8' stroke-linecap='round'/%3E%3C/svg%3E")}
+  html[data-design="bento"] .themeswitch::after{content:"";position:absolute;left:50%;top:15px;width:26px;height:26px;margin-left:-13px;background:var(--card);transition:top .4s cubic-bezier(.5,0,.2,1);-webkit-mask:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24'%3E%3Ccircle cx='12' cy='12' r='4.6'/%3E%3Cpath d='M12 1.5v3M12 19.5v3M1.5 12h3M19.5 12h3M4.6 4.6l2.1 2.1M17.3 17.3l2.1 2.1M4.6 19.4l2.1-2.1M17.3 6.7l2.1-2.1' stroke='black' stroke-width='1.8' stroke-linecap='round'/%3E%3C/svg%3E") center/contain no-repeat;mask:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24'%3E%3Ccircle cx='12' cy='12' r='4.6'/%3E%3Cpath d='M12 1.5v3M12 19.5v3M1.5 12h3M19.5 12h3M4.6 4.6l2.1 2.1M17.3 17.3l2.1 2.1M4.6 19.4l2.1-2.1M17.3 6.7l2.1-2.1' stroke='black' stroke-width='1.8' stroke-linecap='round'/%3E%3C/svg%3E") center/contain no-repeat}
+  html[data-design="bento"][data-theme="dark"] .themeswitch::after{top:73px;width:22px;height:22px;margin-left:-11px;-webkit-mask-image:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24'%3E%3Cpath d='M20.5 14.2A8.5 8.5 0 019.8 3.5a8.5 8.5 0 1010.7 10.7z'/%3E%3C/svg%3E");mask-image:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24'%3E%3Cpath d='M20.5 14.2A8.5 8.5 0 019.8 3.5a8.5 8.5 0 1010.7 10.7z'/%3E%3C/svg%3E")}
+  html[data-design="bento"][data-theme-auto] .themeswitch::after{background:var(--ti)}   /* 기기 설정을 따르는 중: 속이 빈 고리 안에 테마 색 아이콘 */
   html[data-design="bento"] .themeswitch:focus-visible{outline:3px solid var(--accent);outline-offset:3px}
 }
 /* 위치: 라이트/다크 스위치가 위, 계정 버튼이 맨 아래 */
@@ -363,7 +363,17 @@ html[data-design="bento"] #connectPanel #acctForm input{width:100%;box-sizing:bo
 html[data-design="bento"] #connectPanel #acctForm input:focus{border-color:var(--accent);background:var(--card)}
 html[data-design="bento"] #connectPanel #acctForm button{height:48px;border-radius:999px;font-size:15px;font-weight:700;border:0}
 html[data-design="bento"] #connectPanel #acctForm button.primary{background:var(--accent);color:var(--accent-fg);margin-top:4px}
-html[data-design="bento"] #connectPanel #acctForm #acctSignup{background:var(--soft);color:var(--fg)}
+/* '처음이라면 가입하기': 로그인 버튼과 구분되는 글자 버튼(누르면 가입 창 #suModal) */
+html[data-design="bento"] #connectPanel .cp-signup{margin:14px 0 0;text-align:center;font-size:13.5px;color:var(--muted)}
+html[data-design="bento"] #connectPanel #acctSignup{margin-left:4px;padding:2px 4px;border:0;border-radius:6px;background:none;box-shadow:none;color:var(--fg);font:inherit;font-weight:700;text-decoration:underline;text-underline-offset:3px;cursor:pointer}
+html[data-design="bento"] #connectPanel #acctSignup:hover{background:var(--soft)}
+html[data-design="bento"] #connectPanel:has(#acctForm[hidden]) .cp-signup{display:none}
+/* 가입 창: 로그인 화면(z-index 60)보다 위 */
+html[data-design="bento"] #suModal{z-index:120}
+html[data-design="bento"] #suModal .amsec{border-top:0;padding-top:4px;gap:10px}
+html[data-design="bento"] #suModal input{height:46px;padding:0 18px;border:1px solid var(--line);border-radius:999px;background:var(--soft);color:var(--fg);font-size:15px;outline:0}
+html[data-design="bento"] #suModal input:focus{border-color:var(--accent);background:var(--card)}
+html[data-design="bento"] #suModal .foot{margin-top:6px}
 html[data-design="bento"] #connectPanel #acctMsg{text-align:center;margin:8px 0 0}
 
 /* 설정·관리 화면: 바깥 aside가 그림자를 잘라 모서리 색이 달라 보이던 문제 → 잘림 해제(스크롤은 카드 안에서) */
@@ -633,16 +643,10 @@ html[data-design="bento"] #vbar{display:none}
 }
 
 /* 검색 범위 메뉴: 검색창 왼쪽 끝에 맞추고, 완전한 타원(알약)으로 */
-html[data-design="bento"] .smenu{left:0;border-radius:999px;padding:6px;gap:6px}
 html[data-design="bento"] .smenu button{border-radius:50%}
-html[data-design="bento"] .smenu{padding:6px 8px}
-html[data-design="bento"] .smenu button{width:48px;height:48px;min-width:48px;padding:0}
 html[data-design="bento"] .smenu button .pg,html[data-design="bento"] .smenu button img,html[data-design="bento"] .smenu button svg,html[data-design="bento"] .smenu button .sicon{border-radius:50%}
 html[data-design="bento"] .smenu .sopt .si,html[data-design="bento"] .smenu .sopt .si.lg{width:100%;height:100%;border-radius:50%}
 html[data-design="bento"] .smenu .sopt .si .pg,html[data-design="bento"] .smenu .sopt .si img,html[data-design="bento"] .smenu .sopt .si svg{width:100%;height:100%;border-radius:50%;object-fit:cover}
-html[data-design="bento"] .smenu .sopt.on{box-shadow:0 0 0 3px var(--card),0 0 0 5px #4a9b6e}
-html[data-design="bento"] .smenu{padding:6px 12px}
-html[data-design="bento"] .smenu button{width:40px;height:40px;min-width:40px}
 
 /* 위쪽 매체 아이콘 알약: 아이콘 크기 확대 */
 @media (min-width:861px){
@@ -659,10 +663,7 @@ html[data-design="bento"] .smenu button{width:40px;height:40px;min-width:40px}
       radial-gradient(circle at 0 100%,transparent 5px,var(--card) 5.3px) right 11px top 1px / 5px 5px no-repeat,
       radial-gradient(circle at 0 0,transparent 5px,var(--card) 5.3px) right 11px top 6px / 5px 5px no-repeat}
 }
-html[data-design="bento"] .smenu{padding:6px 15px;gap:8px}
-html[data-design="bento"] .smenu button{width:34px;height:34px;min-width:34px}
 html[data-design="bento"] .smenu .sopt.on{box-shadow:0 0 0 2px var(--card),0 0 0 4px #4a9b6e}
-html[data-design="bento"] .smenu{padding:11px 22px 11px 15px;gap:12px}
 
 /* 알약을 아이콘과 같은 결의 완전한 둥근 모양으로(모서리 반지름 = 아이콘 반지름 23 + 여백 9) */
 @media (min-width:861px){
@@ -1231,7 +1232,7 @@ html[data-design="bento"] .sresults .sr-body::-webkit-scrollbar{display:none}
   html[data-design="bento"] .sr-rail i:hover,html[data-design="bento"] .sr-rail i:active{background:var(--line)}
 }
 
-/* 오른쪽 열 순서: 사람 목록 → 매체 탭 → (맨 아래) 상단 버튼 줄 + 현재 작업 카드.
+/* 오른쪽 열 순서(지금은 아래 '오른쪽 열(v488)': 보기 → 매체 탭 → 사람 목록 → 상단 버튼 줄 + 현재 작업 카드).
    상단 버튼 줄(.toolbar)은 카드 바로 위에 붙어 보이도록 js/ui.js가 위치를 맞춥니다. */
 @media (min-width:861px){
   html[data-design="bento"] .layout:not(:has(#trackPanel:not([hidden]))):not(:has(#adminPanel:not([hidden]))):not(:has(#communityPanel:not([hidden]))){grid-template-rows:minmax(0,1fr) 222px auto !important}
@@ -1258,15 +1259,6 @@ html[data-design="bento"] header .toolbar .lb.pi.stop{opacity:.45}
 html[data-design="bento"] header .toolbar .lb.pi.nl{opacity:.4;filter:grayscale(1)}
 html[data-design="bento"][data-theme="dark"] header .toolbar .lb.pi-x > .pg{box-shadow:0 0 0 1.5px rgba(255,255,255,.28)}
 
-/* 창 높이가 낮을 때(약 700px 이하): 오른쪽 열이 서로 겹치지 않게 매체 탭·현재 작업 카드를 낮추고, 남는 높이는 그룹 목록이 쓰도록 합니다 */
-@media (min-width:861px) and (max-height:700px){
-  html[data-design="bento"] .layout:not(:has(#trackPanel:not([hidden]))):not(:has(#adminPanel:not([hidden]))):not(:has(#communityPanel:not([hidden]))){grid-template-rows:minmax(0,1fr) auto auto !important}
-  html[data-design="bento"] #tabs{padding:8px !important;gap:6px !important}
-  html[data-design="bento"] #tabs button{height:34px !important;min-height:0 !important;padding-top:4px !important;padding-bottom:4px !important}
-  html[data-design="bento"] .workcard:not([hidden]){padding:10px 18px !important}
-  html[data-design="bento"] .workcard .wk-list{display:none !important}
-  html[data-design="bento"] .workcard .wk-msg{display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:1;overflow:hidden;margin:0 0 2px !important}
-}
 
 /* 처음 안내(화면을 어둡게 하고 말풍선으로 하나씩 설명) */
 #tour{position:fixed;inset:0;z-index:300}
@@ -1318,8 +1310,8 @@ html[data-design="bento"] :is(#grid,#sResults) .media-grid > .sec[data-plat] .ca
 /* ===== 위쪽 그룹 줄(인스타그램 스토리 모양): 글 영역 맨 위, 글을 내려도 위에 붙어 있음 (js/stories.js) ===== */
 html[data-design="bento"] #storyBar{position:sticky;top:0;z-index:4;grid-column:1 / -1;display:flex;gap:12px;overflow-x:auto;overflow-y:hidden;
   padding:10px 14px 8px;margin:0 0 14px;border-radius:24px;box-sizing:border-box;max-width:100%;
-  background:rgba(255,255,255,.66);-webkit-backdrop-filter:blur(16px) saturate(1.3);backdrop-filter:blur(16px) saturate(1.3);
-  border:1px solid rgba(255,255,255,.8);box-shadow:0 6px 20px rgba(40,38,35,.10),inset 0 1px 0 rgba(255,255,255,.8);
+  background:rgba(234,233,230,.84);-webkit-backdrop-filter:blur(16px) saturate(1.3);backdrop-filter:blur(16px) saturate(1.3);   /* 화이트: 흰 글 영역에 묻히지 않게 옅은 회색 */
+  border:1px solid rgba(32,31,29,.07);box-shadow:0 6px 20px rgba(40,38,35,.12),inset 0 1px 0 rgba(255,255,255,.75);
   scrollbar-width:none;overscroll-behavior-x:contain;-webkit-user-select:none;user-select:none}
 html[data-design="bento"] #storyBar::-webkit-scrollbar{display:none}
 html[data-design="bento"][data-theme="dark"] #storyBar{background:rgba(34,34,32,.78);border-color:rgba(255,255,255,.10);box-shadow:0 6px 20px rgba(0,0,0,.35),inset 0 1px 0 rgba(255,255,255,.06)}
@@ -1451,8 +1443,6 @@ html[data-design="bento"] #trackPanel .mg-check.part,
 html[data-design="bento"] #adminPanel .mg-check.part{border-color:var(--accent)}
 html[data-design="bento"] #trackPanel .mg-check.part::after,
 html[data-design="bento"] #adminPanel .mg-check.part::after{content:"";position:absolute;left:3px;top:7px;width:10px;height:2px;border-radius:1px;background:var(--accent)}
-html[data-design="bento"] #trackPanel .mg-badge,
-html[data-design="bento"] #adminPanel .mg-badge{flex:none;padding:3px 8px;border-radius:999px;background:var(--card);color:var(--muted);font-size:11px;font-weight:700;white-space:nowrap}
 html[data-design="bento"] #trackPanel .mg-ib,
 html[data-design="bento"] #adminPanel .mg-ib{flex:none;display:inline-flex;align-items:center;justify-content:center;width:32px;height:32px;padding:0;margin:0;border:0;border-radius:50%;background:transparent;color:var(--muted);cursor:pointer}
 html[data-design="bento"] #trackPanel .mg-ib:hover,
@@ -1785,18 +1775,18 @@ html[data-design="bento"] #grid:not([data-tab="people"]) .row-cards > .card:not(
   /* 손잡이 자리만큼 목록 오른쪽 안쪽 여백(글자·버튼과 겹치지 않게) */
   html[data-design="bento"] #sidePeople.hasbar{padding-right:20px !important}
 }
-/* 오른쪽 그룹 목록: 머리글('모든 항목 n개')은 고정, 그 아래 목록만 스크롤 */
+/* 오른쪽 그룹 목록: 머리글(고른 항목 · 선택 풀기, 고른 것이 있을 때만)은 고정, 그 아래 목록만 스크롤 */
 @media (min-width:861px){
   html[data-design="bento"] #sidePeople:not([hidden]){display:flex !important;flex-direction:column;overflow:hidden !important}
   html[data-design="bento"] #sidePeople > .pb-head{flex:none}
   html[data-design="bento"] #sidePeople > .pbar{flex:1 1 auto;min-height:0;flex-wrap:nowrap !important;overflow-y:auto;overflow-x:hidden;overscroll-behavior:contain}
   html[data-design="bento"] #sidePeople > .pbar > button{flex:none}
 }
-/* 오른쪽 열 크기 고정: '현재 작업' 카드 높이가 상태(서버 연결 안 됨·진행 막대·긴 메시지·마지막 확인 줄)에 따라 112~232px로 바뀌어
-   그 위의 그룹 목록 칸이 커졌다 작아졌다 했습니다. 카드를 가장 긴 경우(진행 막대 + 2줄 메시지 + 4줄 표) 높이로 고정하고
-   메시지는 2줄까지만, 표는 카드 아래쪽에 붙입니다. → 목록·매체 탭 칸의 크기와 위치가 늘 같음 */
+/* '현재 작업' 카드: 높이는 아래 '오른쪽 열(v483)'에서 정합니다(그룹 목록이 쓰고 남은 높이). 카드 내용(진행 막대·메시지·표)으로는
+   크기가 바뀌지 않게(size 컨테이너) 해서, 상태가 바뀔 때마다 그룹 목록 칸이 커졌다 작아졌다 하지 않습니다.
+   메시지는 2줄까지만, 표는 카드 아래쪽에 붙입니다. */
 @media (min-width:861px){
-  html[data-design="bento"] .layout:not(:has(#trackPanel:not([hidden]))):not(:has(#adminPanel:not([hidden]))):not(:has(#communityPanel:not([hidden]))) .workcard:not([hidden]){height:232px !important;min-height:232px !important;max-height:232px !important;box-sizing:border-box;display:flex !important;flex-direction:column;overflow:hidden}
+  html[data-design="bento"] .layout:not(:has(#trackPanel:not([hidden]))):not(:has(#adminPanel:not([hidden]))):not(:has(#communityPanel:not([hidden]))) .workcard:not([hidden]){height:auto !important;min-height:232px !important;max-height:none !important;align-self:stretch !important;box-sizing:border-box;display:flex !important;flex-direction:column;overflow:hidden;container:wk / size}
   html[data-design="bento"] .workcard .wk-msg{flex:none;display:-webkit-box !important;-webkit-box-orient:vertical;-webkit-line-clamp:2 !important;overflow:hidden}
   html[data-design="bento"] .workcard .wk-list{margin-top:auto !important}
 }
@@ -1830,10 +1820,9 @@ html[data-design="bento"] #grid:not([data-tab="people"]) .row-cards > .card:not(
   html[data-design="bento"] #sbar i{right:4px}
   html[data-design="bento"] #sbar:hover i,html[data-design="bento"] #sbar.drag i{right:2px}
 }
-/* 간격 정리(이어서): 매체 탭 박스는 안쪽 여백 14px만큼 키 230px, 카드 사이 8px에 맞춘 카드 폭 */
+/* 간격 정리(이어서): 매체 탭 박스는 안쪽 여백 14px만큼 키 230px, 카드 사이 8px에 맞춘 카드 폭. 오른쪽 열의 줄 높이는 아래 '오른쪽 열(v483)' */
 @media (min-width:861px){
-  html[data-design="bento"] .layout:not(:has(#trackPanel:not([hidden]))):not(:has(#adminPanel:not([hidden]))):not(:has(#communityPanel:not([hidden]))){grid-template-rows:minmax(0,1fr) 230px auto !important}
-  html[data-design="bento"] :is(#grid,#sResults) > .sections > .sec > .sec-head{margin-bottom:8px !important}
+    html[data-design="bento"] :is(#grid,#sResults) > .sections > .sec > .sec-head{margin-bottom:8px !important}
   html[data-design="bento"] :is(#grid,#sResults) .media-grid .row-cards > .card{flex-basis:100cqw}
   @container (min-width:440px){
     html[data-design="bento"] :is(#grid,#sResults) .media-grid .row-cards > .card{flex-basis:calc((100cqw - 8px) / 2)}
@@ -2306,13 +2295,14 @@ html[data-design="bento"] #trackPanel .mg-more[hidden]{display:none}
 html[data-design="bento"] #trackPanel .mg-more:hover{color:var(--fg);border-color:var(--muted)}
 html[data-design="bento"] #trackPanel .mg-more svg{width:16px;height:16px;transition:transform .2s}
 html[data-design="bento"] #trackPanel .mg-fold.open .mg-more svg{transform:rotate(180deg)}
-html[data-design="bento"] #trackPanel .mg-all.open .mg-allfold svg{transform:rotate(180deg)}
-html[data-design="bento"] #trackPanel .mg-allfold{margin-left:auto}
-html[data-design="bento"] #trackPanel .mg-all:not(.open){padding-bottom:10px}
 html[data-design="bento"] #trackPanel .mg-all{flex:none;margin-top:10px;max-height:min(34vh,300px);overflow-y:auto;scrollbar-width:thin !important;scrollbar-color:color-mix(in srgb,var(--muted) 55%,transparent) transparent}
 html #trackPanel #mgAll::-webkit-scrollbar{display:block !important;width:8px !important}
 html #trackPanel #mgAll::-webkit-scrollbar-thumb{background:color-mix(in srgb,var(--muted) 55%,transparent);border-radius:4px}
-html[data-design="bento"] #trackPanel .mg-all > .mg-ghead{position:sticky;top:-10px;z-index:1;margin:-10px -12px 0;padding:10px 12px 6px;background:inherit}
+/* 머리줄: 위에 붙어 있음(목록을 내려도 보임). 여백 없이 상자 안쪽을 꽉 채우고(접혔을 때 머리줄 높이 = 상자 높이),
+   왼쪽 동그라미 버튼과 오른쪽 펼치기 버튼은 각자 네 모서리가 둥근(18px) 따로 된 버튼 */
+html[data-design="bento"] #trackPanel .mg-all > .mg-ghead{position:sticky;top:-10px;z-index:1;margin:-10px -12px 6px;padding:0;gap:4px;background:inherit;border-radius:18px 18px 0 0}
+html[data-design="bento"] #trackPanel .mg-all:not(.open){padding-bottom:0}
+html[data-design="bento"] #trackPanel .mg-all:not(.open) > .mg-ghead{margin-bottom:0;border-radius:18px}
 html[data-design="bento"] #trackPanel .mg-accwrap.notice .mg-acc{border-style:dashed}
 html[data-design="bento"] #trackPanel .mg-group.notice{border-color:color-mix(in srgb,var(--accent) 30%,var(--line))}
 
@@ -2382,3 +2372,172 @@ html[data-design="bento"] #communityPanel .cm-list.cm-sec{padding:12px}
 /* 칸 안의 글·커뮤니티 카드·태그된 계정 칸: 홈의 칸 안 카드와 같은 바탕 */
 html[data-design="bento"] #communityPanel .cm-sec :is(.cm-post,.cm-comm,.cm-tagbox){background:rgba(243,242,240,.9)}
 html[data-design="bento"][data-theme="dark"] #communityPanel .cm-sec :is(.cm-post,.cm-comm,.cm-tagbox){background:rgba(255,255,255,.06)}
+
+/* ===== 추적 계정 관리(v482): 머리줄의 사용 방법·모두 펼치기, 전체 계정 머리줄, 그룹 카드 높이 ===== */
+/* 머리줄: 제목 · 계정/그룹 수 · 사용 방법 · 모두 펼치기. 사용 방법은 펼치면 머리줄 아래로 겹쳐 뜸(그룹 카드를 밀어내지 않음) */
+html[data-design="bento"] #trackPanel .mg-head{position:relative;flex-wrap:wrap;row-gap:8px}
+html[data-design="bento"] #trackPanel .mg-head .mg-help{margin:0}
+html[data-design="bento"] #trackPanel .mg-head .mg-help ul{position:absolute;left:0;right:0;top:calc(100% + 4px);z-index:20;margin:0;max-height:min(60vh,520px);overflow-y:auto;background:var(--card);box-shadow:var(--shadow),0 0 0 1px var(--line)}
+html[data-design="bento"] #trackPanel .mg-foldall{display:inline-flex;align-items:center;gap:2px;height:30px;padding:0 8px 0 12px;border:0;border-radius:999px;background:var(--soft);color:var(--fg);font:600 12.5px/1 var(--font);cursor:pointer}
+html[data-design="bento"] #trackPanel .mg-foldall[hidden]{display:none}
+html[data-design="bento"] #trackPanel .mg-foldall:hover{background:var(--line)}
+html[data-design="bento"] #trackPanel .mg-foldall:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
+html[data-design="bento"] #trackPanel .mg-foldall svg{width:16px;height:16px;transition:transform .2s}
+html[data-design="bento"] #trackPanel .mg-foldall[aria-expanded="true"] svg{transform:rotate(180deg)}
+/* 그룹 카드: 한 카드의 계정 줄을 펼쳐도 같은 줄의 옆 카드 높이는 그대로 */
+html[data-design="bento"] #trackPanel .mg-list{align-items:start}
+/* 전체 계정 머리줄: 왼쪽 동그라미 = 모두 고르기, 나머지(이름·설명·빈 곳·화살표) = 펼치기/접기 */
+html[data-design="bento"] #trackPanel .mg-allsel{flex:none;display:flex;align-items:center;justify-content:center;width:52px;height:60px;padding:0;margin:0;border:0;border-radius:18px;background:transparent;box-shadow:none;cursor:pointer}
+html[data-design="bento"] #trackPanel .mg-allsel:hover{background:var(--card)}
+html[data-design="bento"] #trackPanel .mg-allsel:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
+html[data-design="bento"] #trackPanel .mg-allfold{height:60px;padding:0 18px 0 12px;border-radius:18px}
+html[data-design="bento"] #trackPanel .mg-allfold .mg-foldic{margin-left:auto;display:flex;flex:none;color:var(--muted)}
+html[data-design="bento"] #trackPanel .mg-allfold .mg-foldic svg{width:18px;height:18px;transition:transform .2s}
+html[data-design="bento"] #trackPanel .mg-all.open .mg-allfold .mg-foldic svg{transform:rotate(180deg)}
+
+/* ===== 홈·즐겨찾기 오른쪽 열(v488): 보기(새 글만·모두·새 글 계정) · 매체 탭 · 그룹 목록 · 최신화(현재 작업 카드) =====
+   - 보기: 한 줄, 늘 48px.
+   - 매체 탭: 230px 그대로.
+   - 그룹 목록 칸(목록 상자 + 그 아래 여백)·현재 작업 카드: 높이 나누기는 js/ui.js가 --sp-h(그룹 목록 칸 높이)로 정합니다.
+     ① 그룹 목록 칸은 들어 있는 개수만큼(적어도 열 높이의 30%), 카드 최소 높이를 남기고 그 안에서.
+     ② 카드는 남는 높이로, 여백 없이 내용이 다 보이는 크기(232px)까지만. ③ 그래도 남으면 그룹 목록 칸이 가짐.
+     목록 상자는 늘 들어 있는 개수만큼만 크고(칸보다 많으면 칸 높이에서 스크롤), 칸의 남는 부분은 목록 상자와 카드 사이의 빈 여백이 됩니다
+     (목록 상자 안에 빈칸이 생기지 않게).
+     카드 최소 높이: 124px(아래 정보 4줄 없이) → 104px(창 높이 860px 이하) → 60px(720px 이하). 카드 안 내용은 카드 높이에 맞춰 줄임(아래 @container wk).
+   카드 위의 최신화 버튼 줄은 카드 위치를 따라감(js/ui.js). */
+@media (min-width:861px){
+  html[data-design="bento"] .layout:not(:has(#trackPanel:not([hidden]))):not(:has(#adminPanel:not([hidden]))):not(:has(#communityPanel:not([hidden]))){grid-template-rows:48px 230px var(--sp-h,minmax(30%,auto)) minmax(auto,1fr) !important}
+  html[data-design="bento"] .layout:not(:has(#trackPanel:not([hidden]))):not(:has(#adminPanel:not([hidden]))):not(:has(#communityPanel:not([hidden]))) #newFilter{grid-column:2;grid-row:1 !important}
+  html[data-design="bento"] .layout:not(:has(#trackPanel:not([hidden]))):not(:has(#adminPanel:not([hidden]))):not(:has(#communityPanel:not([hidden]))) #sidePeople,html[data-design="bento"] .layout:not(:has(#trackPanel:not([hidden]))):not(:has(#adminPanel:not([hidden]))):not(:has(#communityPanel:not([hidden]))) #sidePeople[hidden]{grid-row:3 !important}
+  html[data-design="bento"] .layout:not(:has(#trackPanel:not([hidden]))):not(:has(#adminPanel:not([hidden]))):not(:has(#communityPanel:not([hidden]))) #sidePeople:not([hidden]){min-height:0 !important}
+  html[data-design="bento"] .layout:not(:has(#trackPanel:not([hidden]))):not(:has(#adminPanel:not([hidden]))):not(:has(#communityPanel:not([hidden]))) #sidePeople,html[data-design="bento"] .layout:not(:has(#trackPanel:not([hidden]))):not(:has(#adminPanel:not([hidden]))):not(:has(#communityPanel:not([hidden]))) #sidePeople[hidden]{align-self:start !important;max-height:100% !important}
+  html[data-design="bento"] .layout:not(:has(#trackPanel:not([hidden]))):not(:has(#adminPanel:not([hidden]))):not(:has(#communityPanel:not([hidden]))) #tabs{grid-row:2 !important}
+  html[data-design="bento"] .layout:not(:has(#trackPanel:not([hidden]))):not(:has(#adminPanel:not([hidden]))):not(:has(#communityPanel:not([hidden]))) .workcard:not([hidden]){grid-row:4 !important;min-height:124px !important;max-height:232px !important}
+  html[data-design="bento"] .layout:not(:has(#trackPanel:not([hidden]))):not(:has(#adminPanel:not([hidden]))):not(:has(#communityPanel:not([hidden]))) #empty:not([hidden]){grid-row:1 / span 4 !important}
+}
+@media (min-width:861px) and (max-height:860px){
+  html[data-design="bento"] .layout:not(:has(#trackPanel:not([hidden]))):not(:has(#adminPanel:not([hidden]))):not(:has(#communityPanel:not([hidden]))) .workcard:not([hidden]){min-height:104px !important;padding-top:14px !important;padding-bottom:14px !important}
+}
+@media (min-width:861px) and (max-height:720px){
+  html[data-design="bento"] .layout:not(:has(#trackPanel:not([hidden]))):not(:has(#adminPanel:not([hidden]))):not(:has(#communityPanel:not([hidden]))) .workcard:not([hidden]){min-height:60px !important;padding-top:10px !important;padding-bottom:10px !important}
+}
+/* 아주 낮은 창: 30%를 지키면 넘치므로 예전처럼 그룹 목록이 남는 높이를 씀 */
+@media (min-width:861px) and (max-height:640px){
+  html[data-design="bento"] .layout:not(:has(#trackPanel:not([hidden]))):not(:has(#adminPanel:not([hidden]))):not(:has(#communityPanel:not([hidden]))){grid-template-rows:48px 230px minmax(0,1fr) auto !important}
+}
+@container wk (max-height:185px){
+  html[data-design="bento"] .workcard .wk-list{display:none !important}
+}
+@container wk (max-height:90px){
+  html[data-design="bento"] .workcard .wk-msg{-webkit-line-clamp:1 !important;margin-bottom:0 !important}
+}
+@container wk (max-height:71px){
+  html[data-design="bento"] .workcard .wk-msg,html[data-design="bento"] .workcard .wk-bar{display:none !important}
+}
+
+/* ===== 화이트 테마(v482): 위쪽 그룹 줄(바탕은 위 #storyBar 규칙에서 옅은 회색으로). 다크 테마는 그대로 =====
+   글을 내려 가운데 알약으로 접혔을 때: 검은 알약 대신 밝은 알약에 진한 글자(다크 테마는 그대로 검은 알약) */
+html[data-design="bento"]:not([data-theme="dark"]) :is(#grid,#sResults) > .storywrap > .island{color:var(--fg);box-shadow:0 6px 18px rgba(40,38,35,.16),0 0 0 1px rgba(32,31,29,.10)}
+@media (hover:hover){
+  html[data-design="bento"]:not([data-theme="dark"]) :is(#grid,#sResults) > .storywrap.island:not(.open):not(:hover):not(:has(:focus-visible)) > #storyBar{background-color:rgba(244,243,241,.97) !important}
+}
+@media (hover:none){
+  html[data-design="bento"]:not([data-theme="dark"]) :is(#grid,#sResults) > .storywrap.island:not(.open):not(:has(:focus-visible)) > #storyBar{background-color:rgba(244,243,241,.97) !important}
+}
+
+/* ===== 검색창의 매체 고르기(v482): 아래로 뜨던 메뉴를 매체 버튼 오른쪽으로 펼침. 펼친 동안만 검색 글자가 오른쪽으로 밀림 ===== */
+html[data-design="bento"] header .sbox .smenu{position:static;flex:none;display:flex;flex-direction:row;align-items:center;gap:8px;width:auto;min-width:0;margin:0 2px 0 -2px;padding:5px 9px;border:0;border-radius:999px;background:var(--soft);box-shadow:none;overflow:hidden;z-index:auto;animation:smenuIn .24s cubic-bezier(.2,.9,.25,1)}
+html[data-design="bento"] header .sbox .smenu button{width:34px;height:34px;min-width:34px;padding:0}
+@keyframes smenuIn{from{opacity:0;max-width:0;padding-left:0;padding-right:0}to{opacity:1;max-width:220px}}
+@media (prefers-reduced-motion:reduce){html[data-design="bento"] header .sbox .smenu{animation:none}}
+@media (max-width:860px){
+  html[data-design="bento"] header .sbox .smenu{gap:6px;padding:4px 7px}
+  html[data-design="bento"] header .sbox .smenu button{width:30px;height:30px;min-width:30px}
+}
+
+/* ===== 썸네일 없는 글 카드(v482): 글자를 굵게 하지 않음(본문이 제목 자리에 길게 들어가는 X·게시물 글) ===== */
+html[data-design="bento"] .card:not(:has(> img)) .title{font-weight:400 !important}
+
+/* ===== 왼쪽 레일(v482): 창 높이가 낮으면 버튼을 줄여 화이트/다크 스위치가 메뉴 버튼을 덮지 않게 ===== */
+@media (min-width:861px) and (max-height:780px){
+  html[data-design="bento"] .brand{left:28px;width:56px;height:56px}
+  html[data-design="bento"] .navbtns{left:28px;top:88px;gap:8px}
+  html[data-design="bento"] .navbtn{width:56px;height:56px}
+  html[data-design="bento"] .navbtn::before{width:26px;height:26px}
+  html[data-design="bento"] header .acctwrap{left:28px}
+  html[data-design="bento"] header #connAcct.avatar{width:56px;height:56px;min-width:56px;font-size:20px}
+  html[data-design="bento"] .themeswitch{left:28px;bottom:92px !important;transform:none}
+}
+@media (min-width:861px) and (max-height:620px){
+  html[data-design="bento"] .navbtns{left:32px;top:86px;gap:6px}
+  html[data-design="bento"] .navbtn{width:48px;height:48px}
+  html[data-design="bento"] .navbtn::before{width:22px;height:22px}
+  html[data-design="bento"] .themeswitch{left:32px;bottom:88px !important;transform:scale(.857)}
+}
+
+/* ===== 커뮤니티 알림(v482): 알림을 눌러야 그 알림만 읽음. 머리줄 오른쪽 '모두 읽음' ===== */
+html[data-design="bento"] #communityPanel .cm-nall{margin-left:auto;align-self:center;flex:none;height:26px;padding:0 10px;border:0;border-radius:999px;background:var(--soft);color:var(--fg);font:600 11.5px/1 var(--font);cursor:pointer}
+html[data-design="bento"] #communityPanel .cm-nall:hover{background:var(--line)}
+html[data-design="bento"] #communityPanel .cm-nall:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
+
+/* ===== 보기 막대(v484, 오른쪽 열 맨 위): 새 글만 · 새 글 계정 · 모두. 유튜브 롱/모두/쇼츠 고르기와 같은 모양, 한 줄 고정 크기 ===== */
+html[data-design="bento"] #newFilter{display:flex;align-items:center;box-sizing:border-box;height:48px;padding:7px;background:var(--card);border-radius:24px;box-shadow:var(--shadow)}
+html[data-design="bento"] #newFilter .nfseg{display:flex;width:100%;height:34px;border-radius:999px;background:var(--card)}
+html[data-design="bento"] #newFilter .nfseg button{flex:1 1 0;min-width:0;height:100%;padding:0 6px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;color:var(--muted);font:700 12px/1 var(--font);letter-spacing:-.01em;cursor:pointer}
+html[data-design="bento"] #newFilter .nfseg button:hover:not(.active){background:var(--soft);color:var(--fg)}
+html[data-design="bento"] #newFilter .nfseg button.active{color:var(--accent-fg)}
+html[data-design="bento"] #newFilter .nfseg button:focus-visible{outline:2px solid var(--accent);outline-offset:-2px}
+/* 전체 계정 머리줄의 두 버튼: 상자 안쪽에서 포커스 테두리가 잘리지 않게 안쪽으로 */
+html[data-design="bento"] #trackPanel .mg-allsel:focus-visible,html[data-design="bento"] #trackPanel .mg-allfold:focus-visible{outline-offset:-2px}
+/* 좁은 화면(칸이 위아래로 쌓일 때): 보기 막대를 맨 위(매체 탭 위)에. 그 아래 줄 번호를 하나씩 밀어 줌 */
+@media (max-width:860px){
+  html[data-design="bento"] #newFilter{grid-column:1;grid-row:1}
+  html[data-design="bento"] #tabs{grid-row:2}
+  html[data-design="bento"] #sidePeople{grid-row:3}
+  html[data-design="bento"] #grid{grid-row:4}
+  html[data-design="bento"] #empty{grid-row:6}
+}
+/* 고르기 막대(유튜브 롱/모두/쇼츠·영상/게시물, 보기 막대): 버튼 사이 세로 구분선 없앰.
+   버튼이 둥글어서 구분선이 둥글게 휘어 보였음(style.css의 .segbar button+button) */
+html[data-design="bento"] .segbar button+button{border-left:0}
+/* ===== 추적 계정 관리(v490): 그룹 카드를 블록처럼 쌓기(js/manage.js의 stackCards가 카드마다 차지할 줄 수를 정함) =====
+   그리드 줄 높이 1px·줄 사이 0. 카드 아래 간격(12px, MG_GAP)은 차지하는 줄 수에 넣음 → 짧은 카드 아래에 빈 여백 없음 */
+html[data-design="bento"] #trackPanel #mgList{grid-auto-rows:1px;row-gap:0;align-items:start}
+html[data-design="bento"] #trackPanel #mgList > .mg-empty{grid-column:1 / -1}
+/* 그룹 카드 이름 아래 설명(숨김 · 계정 n · 기간)이 길면 오른쪽 버튼 밑으로 들어가지 않고 …로 줄임 */
+html[data-design="bento"] #trackPanel .mg-gmeta{max-width:100%;overflow:hidden;text-overflow:ellipsis}
+/* ===== 추적 계정 관리(v491): 커뮤니티처럼 칸으로 나눔 =====
+   패널은 홈·커뮤니티와 같은 은은한 그라데이션 바탕, 그 안에 유리 칸 두 개(위 칸 .mg-top: 머리줄 / 가운데 칸 #mgList: 그룹 카드),
+   그 아래 전체 계정 · 고른 계정 막대는 그대로. 위 칸은 가운데 칸보다 앞(사용 방법 창이 그룹 카드 위로 뜨게) */
+html[data-design="bento"] #trackPanel:not([hidden]){display:flex;flex-direction:column;gap:10px;padding:12px;border-radius:26px;
+  background:radial-gradient(420px 300px at 8% 4%, rgba(205,160,150,.14), transparent 70%),radial-gradient(460px 340px at 96% 30%, rgba(160,172,170,.14), transparent 70%),radial-gradient(420px 320px at 30% 96%, rgba(195,175,165,.12), transparent 70%),var(--card)}
+html[data-design="bento"][data-theme="dark"] #trackPanel:not([hidden]){
+  background:radial-gradient(420px 300px at 8% 4%, rgba(190,130,115,.12), transparent 70%),radial-gradient(460px 340px at 96% 30%, rgba(130,145,145,.10), transparent 70%),radial-gradient(420px 320px at 30% 96%, rgba(160,140,130,.10), transparent 70%),var(--card)}
+html[data-design="bento"] #trackPanel .mg-sec{box-sizing:border-box;margin:0;padding:14px 16px;border-radius:22px;
+  background:rgba(255,255,255,.52);-webkit-backdrop-filter:blur(16px) saturate(1.3);backdrop-filter:blur(16px) saturate(1.3);
+  border:1px solid rgba(255,255,255,.75);box-shadow:0 8px 28px rgba(40,38,35,.12),inset 0 1px 0 rgba(255,255,255,.8)}
+html[data-design="bento"][data-theme="dark"] #trackPanel .mg-sec{background:rgba(34,34,32,.6);border-color:rgba(255,255,255,.10);box-shadow:0 8px 28px rgba(0,0,0,.35),inset 0 1px 0 rgba(255,255,255,.08)}
+html[data-design="bento"] #trackPanel .mg-top{flex:none;position:relative;z-index:2}
+html[data-design="bento"] #trackPanel .mg-top .mg-head{margin:0;min-height:40px}
+html[data-design="bento"] #trackPanel #mgList.mg-sec{padding:12px}
+html[data-design="bento"] #trackPanel .mg-all{margin-top:0}
+html[data-design="bento"] #trackPanel .mg-bar{margin-top:0}
+/* 칸 안의 그룹 카드: 커뮤니티 칸 안 카드와 같은 바탕 */
+html[data-design="bento"] #trackPanel .mg-sec .mg-group{background:rgba(243,242,240,.9)}
+html[data-design="bento"][data-theme="dark"] #trackPanel .mg-sec .mg-group{background:rgba(255,255,255,.06)}
+/* ===== 추적 계정 관리(v492): 아래 전체 계정(#mgAll)·고른 계정 막대(#mgBar)도 같은 유리 칸 =====
+   안쪽 여백은 그대로(전체 계정 머리줄의 위치 계산이 여백에 맞춰져 있음). 테두리 1px·바깥 모서리 22px → 안쪽 모서리 21px */
+html[data-design="bento"] #trackPanel :is(#mgAll,#mgBar){border-radius:22px;
+  background:rgba(255,255,255,.52);-webkit-backdrop-filter:blur(16px) saturate(1.3);backdrop-filter:blur(16px) saturate(1.3);
+  border:1px solid rgba(255,255,255,.75);box-shadow:0 8px 28px rgba(40,38,35,.12),inset 0 1px 0 rgba(255,255,255,.8)}
+html[data-design="bento"][data-theme="dark"] #trackPanel :is(#mgAll,#mgBar){background:rgba(34,34,32,.6);border-color:rgba(255,255,255,.10);box-shadow:0 8px 28px rgba(0,0,0,.35),inset 0 1px 0 rgba(255,255,255,.08)}
+html[data-design="bento"] #trackPanel #mgBar.need{box-shadow:0 0 0 2px var(--danger)}
+/* 전체 계정 머리줄은 목록을 내려도 위에 붙어 있으므로, 유리 칸과 같은 색의 불투명한 바탕(아래로 지나가는 계정이 비치지 않게) */
+html[data-design="bento"] #trackPanel .mg-all > .mg-ghead{background:rgba(252,252,251,.97);border-radius:21px 21px 0 0}
+html[data-design="bento"][data-theme="dark"] #trackPanel .mg-all > .mg-ghead{background:rgba(33,33,31,.98)}
+html[data-design="bento"] #trackPanel .mg-all:not(.open) > .mg-ghead{border-radius:21px}
+/* 공지 계정·공지 그룹 머리: 고를 수 없음(누를 수 없는 이름표). 동그라미 자리는 비워 둠 */
+html[data-design="bento"] #trackPanel .nosel{cursor:default}
+html[data-design="bento"] #trackPanel .mg-acc.nosel:hover{border-color:var(--line)}
+html[data-design="bento"] #trackPanel .mg-gsel.nosel:hover{background:transparent}
+html[data-design="bento"] #trackPanel .mg-check.none{visibility:hidden}

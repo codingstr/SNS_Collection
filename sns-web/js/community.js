@@ -854,7 +854,8 @@ function cmCommentsEl(p) {
 }
 
 /* ---------- 알림 ---------- */
-// 내 글에 달린 댓글·내 댓글에 달린 답글. 펼치면 읽음으로 적고(모든 기기), 누르면 그 글로 가서 그 댓글을 보여 줍니다.
+// 내 글에 달린 댓글·내 댓글에 달린 답글. 알림을 누르면 그 알림만 읽음으로 적고(모든 기기) 그 글로 가서 그 댓글을 보여 줍니다.
+// 창을 열기만 해서는 읽음이 되지 않습니다. 안 읽은 알림이 있으면 머리줄의 '모두 읽음'으로 한꺼번에 읽음.
 function cmCloseNotif() { $("cmNotif").hidden = true; $("cmBell").classList.remove("on"); $("cmBell").setAttribute("aria-expanded", "false"); }
 async function cmToggleNotif() {
   const box = $("cmNotif");
@@ -865,7 +866,21 @@ async function cmToggleNotif() {
   try { res = await cmCall("notifs", {}); } catch (e) { box.textContent = ""; box.appendChild(el("p", { class: "cm-empty sm", text: e.message })); return; }
   if (box.hidden) return;
   box.textContent = "";
-  box.appendChild(el("div", { class: "cm-nhead" }, [el("b", { text: "알림" }), el("span", { class: "hint", text: "내 글의 댓글 · 내 댓글의 답글" })]));
+  const top = res.items.length ? res.items[0].id : 0;
+  const head = el("div", { class: "cm-nhead" }, [el("b", { text: "알림" }), el("span", { class: "hint", text: "내 글의 댓글 · 내 댓글의 답글" })]);
+  if (res.unread && top) {
+    const all = el("button", { type: "button", class: "cm-nall", text: "모두 읽음" });
+    all.addEventListener("click", (e) => {
+      e.stopPropagation(); all.disabled = true;
+      cmCall("notifRead", { upto: top }).then(() => {
+        cmBadge.notif = 0; cmPaintBadges();
+        box.querySelectorAll(".cm-nitem.unread").forEach((x) => x.classList.remove("unread"));
+        all.remove();
+      }).catch((er) => { all.disabled = false; toast(er.message, "error"); });
+    });
+    head.appendChild(all);
+  }
+  box.appendChild(head);
   if (!res.items.length) box.appendChild(el("p", { class: "cm-empty sm", text: "아직 알림이 없습니다." }));
   res.items.forEach((n) => {
     const b = el("button", { type: "button", class: "cm-nitem" + (n.unread ? " unread" : "") }, [
@@ -873,13 +888,15 @@ async function cmToggleNotif() {
       el("span", { class: "cm-nbody", text: n.body }),
       el("span", { class: "cm-npost", text: "‘" + n.title + "’" }),
     ]);
-    b.addEventListener("click", () => { cmCloseNotif(); cmGoPost(n.post, n.id); });
+    b.addEventListener("click", () => {
+      if (n.unread) {   // 이 알림만 읽음(서버가 받으면 숫자를 하나 줄임)
+        n.unread = false;
+        cmCall("notifRead", { id: n.id }).then(() => { cmBadge.notif = Math.max(0, cmBadge.notif - 1); cmPaintBadges(); }).catch(() => {});
+      }
+      cmCloseNotif(); cmGoPost(n.post, n.id);
+    });
     box.appendChild(b);
   });
-  const top = res.items.length ? res.items[0].id : 0;
-  if (res.unread && top) {
-    cmCall("notifRead", { upto: top }).then(() => { cmBadge.notif = 0; cmPaintBadges(); }).catch(() => {});
-  }
 }
 document.addEventListener("click", (e) => {
   if ($("cmNotif").hidden || e.target.closest("#cmNotif, #cmBell")) return;

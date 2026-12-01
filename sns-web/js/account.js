@@ -45,22 +45,47 @@ async function initAccount() {
   $("acct").hidden = false;
   // 세션이 끝나 로그인 화면으로 돌아온 경우 그 이유를 보여 줍니다.
   try { const m = sessionStorage.getItem("snsAuthMsg"); if (m) { sessionStorage.removeItem("snsAuthMsg"); acctSay(m, true); if (UID0) $("acctEmail").value = UID0; } } catch (e) {}
-  const doAuth = async (action) => {
+  $("acctForm").addEventListener("submit", async (ev) => {
+    ev.preventDefault();
     acctSay("");
     const btns = $("acctForm").querySelectorAll("button");
     btns.forEach((b) => { b.disabled = true; });
     try {
-      const j = await api(action, { id: $("acctEmail").value.trim(), password: $("acctPw").value });
+      const j = await api("login", { id: $("acctEmail").value.trim(), password: $("acctPw").value });
       $("acctPw").value = "";
-      // 새로 만든 계정: 첫 화면에서 사용 설명을 한 번 띄웁니다(ui.js). 아이디가 바뀌면 화면을 다시 열므로 저장소에 남겨 둡니다
-      if (action === "signup") { try { localStorage.setItem("snsTourNew", j.id); } catch (e) {} }
       setSess(j.session);
       await afterLogin(j.id, j);
     } catch (e) { acctSay(e.message, true); }
     finally { btns.forEach((b) => { b.disabled = false; }); }
-  };
-  $("acctForm").addEventListener("submit", (ev) => { ev.preventDefault(); doAuth("login"); });
-  $("acctSignup").addEventListener("click", () => doAuth("signup"));
+  });
+  // 가입 창: 가입만 하고 로그인은 하지 않습니다. 가입하면 알림을 띄우고 로그인 칸에 아이디를 채워 둡니다(비밀번호는 사용자가 직접)
+  const suSay = (t) => { const m = $("suMsg"); m.textContent = t || ""; m.hidden = !t; m.className = "error"; };
+  const closeSignup = () => { $("suModal").hidden = true; ["suPw", "suPw2"].forEach((i) => { $(i).value = ""; }); suSay(""); };
+  $("acctSignup").addEventListener("click", () => {
+    $("suModal").hidden = false; suSay("");
+    $("suId").value = $("acctEmail").value.trim();
+    ($("suId").value ? $("suPw") : $("suId")).focus();
+  });
+  $("suX").addEventListener("click", closeSignup);
+  $("suCancel").addEventListener("click", closeSignup);
+  $("suModal").addEventListener("click", (e) => { if (e.target === $("suModal")) closeSignup(); });
+  document.addEventListener("keydown", (e) => { if (e.key === "Escape" && !$("suModal").hidden) closeSignup(); });
+  $("suForm").addEventListener("submit", async (ev) => {
+    ev.preventDefault();
+    if ($("suPw").value !== $("suPw2").value) { suSay("비밀번호 두 칸이 서로 다릅니다."); $("suPw2").focus(); return; }
+    suSay(""); $("suOk").disabled = true;
+    try {
+      const j = await api("signup", { id: $("suId").value.trim(), password: $("suPw").value });
+      // 새로 만든 계정: 그 아이디로 처음 로그인하면 사용 설명을 한 번 띄웁니다(ui.js)
+      try { localStorage.setItem("snsTourNew", j.id); } catch (e) {}
+      closeSignup();
+      $("acctEmail").value = j.id; $("acctPw").value = "";
+      acctSay("");
+      toast("‘" + j.id + "’ 계정을 만들었습니다. 로그인해 주세요.");
+      $("acctPw").focus();
+    } catch (e) { suSay(e.message); }
+    finally { $("suOk").disabled = false; }
+  });
   const doLogout = async () => {
     if (seenQueue.size) await flushSeen().catch(() => {}); // 아직 안 보낸 본 글 기록을 먼저 보냅니다
     if (sess) { try { await api("logout"); } catch (e) {} }

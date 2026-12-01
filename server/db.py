@@ -161,6 +161,12 @@ CREATE TABLE IF NOT EXISTS cm_seen (
   last_id     INTEGER NOT NULL,
   PRIMARY KEY (user_id, scope)
 );
+-- 댓글 알림 중 하나씩 읽은 것(알림을 눌러 읽음). 그보다 앞은 cm_seen의 notif(모두 읽음·처음 기준)로 셉니다
+CREATE TABLE IF NOT EXISTS cm_notif_read (
+  user_id     TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  comment_id  INTEGER NOT NULL REFERENCES cm_comments(id) ON DELETE CASCADE,
+  PRIMARY KEY (user_id, comment_id)
+) WITHOUT ROWID;
 -- 스크랩(나중에 볼 글)
 CREATE TABLE IF NOT EXISTS cm_scraps (
   user_id     TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,

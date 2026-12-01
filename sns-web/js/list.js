@@ -20,7 +20,7 @@ const viasOf = (it) => (it.vias && it.vias.length ? it.vias : it.via ? [it.via] 
 // 유튜브 글의 종류: video(일반 영상) / short(쇼츠) / post(게시물). 다른 매체는 ""
 const ytKind = (it) => (it.source === "youtube-post" ? "post" : it.source === "youtube-video" ? (/\/shorts\//.test(it.url || "") ? "short" : "video") : "");
 const YT_KIND_LABEL = { video: "일반 영상", short: "쇼츠", post: "게시물" };
-// 유튜브 영상 칸의 롱폼/쇼츠 거르기: 칸(채널)마다 따로 고릅니다(ytLen, core.js). 영상 칸 머리글 오른쪽의 '유튜브 아이콘 / ALL / 쇼츠 아이콘'
+// 유튜브 영상 칸의 롱폼/쇼츠 거르기: 칸(채널)마다 따로 고릅니다(ytLen, core.js). 영상 칸 머리글 오른쪽의 '유튜브 아이콘 / 모두 / 쇼츠 아이콘'
 // 같은 채널의 영상 칸은 사람별 화면·유튜브 탭·전체 보기에서 같은 선택을 씁니다
 const ytKeyOf = (ids, fb) => [...(ids || [])].find((id) => id.split(":")[0] === "youtube") || fb || "";
 const ytLenOf = (key) => (ytLen[key] === "long" || ytLen[key] === "short" ? ytLen[key] : "both");
@@ -33,7 +33,7 @@ function ytLenBar(key) {
     const b = el("button", { type: "button", class: cur === m ? "active" : "", "aria-label": label, "aria-pressed": String(cur === m) });
     if (m === "long") b.appendChild(typeof pIcon === "function" ? pIcon("youtube") : document.createTextNode("롱"));
     else if (m === "short") b.innerHTML = SHORTS_SVG;
-    else b.textContent = "ALL";
+    else b.textContent = "모두";
     b.addEventListener("click", (e) => {
       e.stopPropagation();
       if (cur === m) return;
@@ -480,10 +480,11 @@ function srcIcon(k) {
   return b;
 }
 function renderTabs() {
+  renderNewView();
   const vis = homeItems();
   const counts = { all: vis.length };
   vis.forEach((it) => { const k = tabOf(it.source); counts[k] = (counts[k] || 0) + 1; });
-  counts.people = effSel().size || visiblePeople().length;
+  counts.people = effSel().size || (newView === "all" ? visiblePeople().length : visiblePeople().filter((p) => vis.some((it) => pHas(p, it))).length);   // 보기로 거르면 글이 남은 사람만
   const nav = $("tabs");
   nav.textContent = "";
   Object.keys(LABELS).forEach((k) => {
@@ -632,7 +633,24 @@ function hiddenVias() {
 // 지금 화면(홈·즐겨찾기)에 보일 수 있는 사람: 숨기지 않았고, 즐겨찾기 화면이면 즐겨찾기한 사람만. 공지 그룹은 보기 방식대로
 function visiblePeople() {
   const nShow = noticeShown();
-  return [...peopleMap().values()].filter((p) => !p.hidden && (!p.notice || nShow) && (page !== "fav" || favs.has(p.name)));
+  const out = [...peopleMap().values()].filter((p) => !p.hidden && (!p.notice || nShow) && (page !== "fav" || favs.has(p.name)));
+  if (page === "fav") favAccPeople().forEach((p) => { if (!p.hidden) out.push(p); });
+  return out;
+}
+// 그룹에 든 계정도 계정 하나만 따로 즐겨찾기할 수 있습니다(추적 계정 관리의 '전체 계정' ☆. 키는 그룹 없는 계정과 같은 "매체 @계정").
+// 그런 계정은 즐겨찾기 화면에서만 그 계정 하나짜리 줄로 보입니다(홈에서는 든 그룹 줄에). 숨김·유튜브 종류는 홈 전체 기준(어디에서도 안 보이면 숨김)
+let _favAccOf = null, _favAccSig = "", _favAcc = new Map();
+function favAccPeople() {
+  const m = peopleMap(), sig = [...favs].join("|");
+  if (_favAccOf === m && _favAccSig === sig) return _favAcc;
+  _favAccOf = m; _favAccSig = sig; _favAcc = new Map();
+  tracked.forEach((t) => {
+    const k = personKey(t);
+    if (t.kind === "feed" || isNotice(t) || !favs.has(k) || m.has(k) || _favAcc.has(k)) return;   // 그룹 없는 계정은 이미 그 계정 하나짜리 사람
+    const off = _viaOff.get(t.id), hidden = _hiddenVias.has(t.id);
+    _favAcc.set(k, { name: k, gid: "", group: "", notice: false, accs: [t], allIds: new Set([t.id]), ids: new Set([t.id]), hidden, plats: new Set([t.platform]), mem: new Map([[t.id, off && off.size ? { ytOff: [...off] } : {}]]) });
+  });
+  return _favAcc;
 }
 // 위쪽 그룹 줄에서 고른 사람(키). 비어 있으면 모든 그룹을 보여 줍니다.
 let storySel = new Set();
@@ -642,15 +660,7 @@ function effSel() {
   const vis = new Set(visiblePeople().map((p) => p.name));
   return new Set([...storySel].filter((n) => vis.has(n)));
 }
-const selPeople = () => { const m = peopleMap(); return [...effSel()].map((n) => m.get(n)).filter(Boolean); };
-function selectedVias() {
-  const ps = selPeople();
-  if (!ps.length) return null;
-  const out = new Set();
-  ps.forEach((p) => p.ids.forEach((id) => out.add(id)));
-  return out;
-}
-// 홈에 보일 글: 기간 안 + 숨긴 그룹 제외 + 고른 그룹만(고른 게 있으면)
+const selPeople = () => { const m = peopleMap(); return [...effSel()].map((n) => m.get(n) || (page === "fav" && favAccPeople().get(n))).filter(Boolean); };
 // 글 검색: 제목·본문·작성자·매체 이름·그룹 이름·계정을 한 번에 찾습니다(공백으로 나눈 단어가 모두 들어 있어야 함). 검색할 매체(searchPlats)의 글만
 function searchMatch(list, q) {
   const words = String(q).toLowerCase().split(/\s+/).filter(Boolean);
@@ -666,16 +676,43 @@ function searchPosts(q) {
   const all = items.filter((it) => inPeriod(it) && viasOf(it).some((v) => !hid.has(v) && viaShows(v, it)));
   return searchMatch(all, q).sort((a, b) => publishedMs(b) - publishedMs(a));
 }
+/* 홈·즐겨찾기 보기(오른쪽 열 맨 위 #newFilter): new 새 글만 / all 모두 / acct 새 글이 있는 계정(그룹)만. 이 브라우저·아이디마다 기억.
+   읽은 글은 바로 빠지지 않고(흐리게 남음) 다음에 목록을 다시 그릴 때 빠집니다. */
+const NEW_VIEWS = [["new", "새 글만", "안 읽은 글만 보기"], ["all", "모두", "모든 글 보기"], ["acct", "새 글 계정", "안 읽은 글이 있는 계정(그룹)만 보기(그 계정의 글은 모두)"]];
+let newView = lsGet("snsNewView", "all");
+if (!NEW_VIEWS.some(([k]) => k === newView)) newView = "all";
+function renderNewView() {
+  const box = $("newFilter");
+  box.textContent = "";
+  const bar = el("div", { class: "segbar nfseg", role: "group", "aria-label": "보일 글" });
+  NEW_VIEWS.forEach(([k, label, tip]) => {
+    const b = el("button", { type: "button", class: newView === k ? "active" : "", text: label, title: tip, "aria-pressed": String(newView === k) });
+    b.addEventListener("click", () => {
+      if (newView === k) return;
+      newView = k; lsSet("snsNewView", k);
+      personFocus = ""; personPlat = ""; rowFocus = null;
+      renderList();
+      const g = $("grid"); if (g) g.scrollTop = 0;
+    });
+    bar.appendChild(b);
+  });
+  box.appendChild(bar);
+}
+// 보기(newView)로 거른 뒤 줄(사람·계정)을 남길지: '모두'가 아니면 남은 글이 있는 줄만
+const keepRow = (r) => newView === "all" || r.list.length > 0;
+// 홈에 보일 글: 기간 안 + 숨긴 그룹 제외 + 고른 그룹만(고른 게 있으면) + 보기(새 글만·새 글 계정만)
 function homeItems() {
   const ps = selPeople();
-  if (ps.length) return items.filter((it) => inPeriod(it) && ps.some((p) => pHas(p, it)));
-  const hid = hiddenVias();
-  return items.filter((it) => inPeriod(it) && viasOf(it).some((v) => !hid.has(v) && viaShows(v, it)));
-}
-// 홈에 보일 추적 계정
-function homeAccounts() {
-  const hid = hiddenVias(), sel = selectedVias();
-  return tracked.filter((t) => t.kind !== "feed" && !hid.has(t.id) && (!sel || sel.has(t.id)));
+  let out;
+  if (ps.length) out = items.filter((it) => inPeriod(it) && ps.some((p) => pHas(p, it)));
+  else { const hid = hiddenVias(); out = items.filter((it) => inPeriod(it) && viasOf(it).some((v) => !hid.has(v) && viaShows(v, it))); }
+  if (newView === "new") return out.filter((it) => !seen.has(it.id));
+  if (newView === "acct") {
+    const unread = out.filter((it) => !seen.has(it.id));
+    const hot = (ps.length ? ps : visiblePeople()).filter((p) => unread.some((it) => pHas(p, it)));
+    return out.filter((it) => hot.some((p) => pHas(p, it)));
+  }
+  return out;
 }
 /* 사람별 프로필 사진: 계정별 사진은 이 브라우저에 작게 저장하고, 이름 옆에 쓸 사진(유튜브·X·인스타)은 사람마다 고릅니다. */
 let picMap = {}, picPick = {};
@@ -722,7 +759,8 @@ function migrateGroupKeys() {
   if (ch) { saveFavs(); savePics(); }
   lsSet("snsGidKeys", "1");
 }
-function toggleFav(name) { if (favs.has(name)) favs.delete(name); else favs.add(name); saveFavs(); renderList(); if (window.searchDrop) searchDrop(true); }
+// 보던 자리는 그대로 둡니다(예전에는 다시 그리면서 글 영역이 맨 위로 올라갔음). 즐겨찾기 화면에서 해제하면 그 줄만 빠짐
+function toggleFav(name) { if (favs.has(name)) favs.delete(name); else favs.add(name); saveFavs(); keepView(renderList); if (window.searchDrop) searchDrop(true); }
 function favStar(name) {
   const on = favs.has(name);
   const b = el("button", { type: "button", class: "pstar" + (on ? " on" : ""), text: on ? "★" : "☆", title: on ? "즐겨찾기 해제" : "즐겨찾기에 추가", "aria-pressed": String(on), "aria-label": name + " 즐겨찾기" });
@@ -869,11 +907,11 @@ function mediaRows(r, limit, onMore) {
 // 사람별 화면과 매체 탭이 같은 모양으로 씁니다(매체 탭의 글 수는 그 매체 글만). focusName: 한 그룹만 크게 보는 중이면 그 이름(이동 없음)
 function sidePeople(rows, sel, focusName, noJump) {
   const sp = $("sidePeople");
-  const head = el("div", { class: "pb-head" }, [el("b", { text: (sel.size ? "고른 항목 " : "모든 항목 ") + rows.length + "개" })]);
+  // 머리글은 위쪽 그룹 줄에서 고른 것이 있을 때만(고른 수 · 선택 풀기). 예전의 '모든 항목 n개'는 없앰
   if (sel.size) {
     const clr = el("button", { type: "button", class: "pb-clear", text: "선택 풀기" });
     clr.addEventListener("click", () => { storySel = new Set(); afterStorySelect(""); });
-    head.appendChild(clr);
+    sp.appendChild(el("div", { class: "pb-head" }, [el("b", { text: "고른 항목 " + rows.length + "개" }), clr]));
   }
   const jump = !focusName && !noJump;
   const bar = el("div", { class: "pbar" });
@@ -888,7 +926,7 @@ function sidePeople(rows, sel, focusName, noJump) {
     if (jump) b.addEventListener("click", () => jumpToPerson(r.name));
     bar.appendChild(b);
   });
-  sp.append(head, bar);
+  sp.append(bar);
   sp.hidden = false;
 }
 // 사람별 화면의 그룹 머리줄: 우클릭(휴대폰은 길게 누르기)하면 모두 읽음, 빈 곳을 두 번 누르면 안 읽은 글 이어 보기.
@@ -1012,7 +1050,8 @@ function renderList() {
       return;
     }
     const sel = effSel();
-    const rows = (sel.size ? vp.filter((p) => sel.has(p.name)) : vp).map((p) => ({ ...p, list: list.filter((it) => pHas(p, it)).sort((a, b) => publishedMs(b) - publishedMs(a)) }));
+    const rows = (sel.size ? vp.filter((p) => sel.has(p.name)) : vp).map((p) => ({ ...p, list: list.filter((it) => pHas(p, it)).sort((a, b) => publishedMs(b) - publishedMs(a)) })).filter(keepRow);
+    if (!rows.length && !q) { hint(newViewEmpty()); return; }
     rows.sort((a, b) => (b.list[0] ? publishedMs(b.list[0]) : 0) - (a.list[0] ? publishedMs(a.list[0]) : 0));
     rows.splice(0, rows.length, ...noticeFirst(rows, (r) => r.notice));
     // 검색 중에는 어느 그룹에도 속하지 않은 계정(피드 등)의 결과도 '그 밖의 결과'로 함께 보여줍니다(그룹을 골랐으면 그 그룹만).
@@ -1105,7 +1144,7 @@ function renderList() {
     g.classList.add("sections");
     if (ytBar) g.appendChild(el("div", { class: "segwrap" }, [ytBar]));
     // 특정 매체 탭에서는 그 매체에 글이 없는 계정·그룹 줄은 숨깁니다.
-    (activeTab === "all" ? rows : rows.filter((r) => r.list.length)).forEach((r) => {
+    (activeTab === "all" ? rows.filter(keepRow) : rows.filter((r) => r.list.length)).forEach((r) => {
       const split = activeTab === "youtube" && ytMode === "both" && r.list.length;
       // 유튜브 '영상만' 화면: 줄마다 오른쪽 위에서 롱/롱+쇼츠/쇼츠를 고릅니다(고른 것이 없어도 줄은 남김)
       const vid = activeTab === "youtube" && ytMode === "video", yk = ytKeyOf(r.ids, r.key), ym = ytLenOf(yk), shown = vid ? r.list.filter(ytLenOk(ym)) : r.list;
@@ -1136,6 +1175,7 @@ function renderList() {
     appendProgressive(g, list, "q|" + activeTab + "|" + q + "|" + (ytBar ? ytMode : ""));
   }
   const emptyMsg = q ? "“" + q + "”에 맞는 글이 없습니다. 검색창을 비우면 모든 글이 보입니다."
+    : newView !== "all" && connected && userAccs().length ? newViewEmpty()
     : ytBar && ytMode !== "both" ? "이 기간에 모은 유튜브 " + (ytMode === "video" ? "영상" : "게시물") + "이 없습니다."
     : connected ? (userAccs().length ? "이 기간에 모은 글이 없습니다. '지금 최신화'를 눌러 보세요." : "추적할 계정이 없습니다. 위쪽 검색창에 이름·@아이디·프로필 주소를 넣고 Enter로 계정을 찾아 추가하세요.")
     : sess ? loadingText()
@@ -1149,6 +1189,8 @@ function renderList() {
   $("empty").hidden = list.length > 0;
   $("empty").textContent = emptyMsg;
 }
+// '새 글만'·'새 글 계정'으로 거른 결과가 없을 때의 안내
+const newViewEmpty = () => (newView === "new" ? "새 글이 없습니다." : "새 글이 있는 계정이 없습니다.") + " 오른쪽 위에서 '모두'를 누르면 모든 글이 보입니다.";
 // 추적 계정 관리 화면(renderTracked 등)은 js/manage.js에 있습니다.
 // 새로고침(지금 최신화) 버튼: 수집 중이면 돌고(busy), 누르면 '멈추기'로 씁니다.
 function paintCheckNow() {

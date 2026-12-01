@@ -21,7 +21,7 @@ action
   delComment  {id}                                 댓글 지우기(쓴 사람·관리자) → 댓글 목록
   report      {id, cid?, reason, memo?}            글(cid가 있으면 그 댓글) 신고. 관리자가 관리 탭에서 처리할 때까지 그대로 둠
   notifs      {}                                   내 글에 달린 댓글·내 댓글에 달린 답글(최근 30개)
-  notifRead   {upto}                               알림을 upto(댓글 번호)까지 읽음으로
+  notifRead   {id} | {upto}                        알림 하나(id: 댓글 번호)를 읽음으로 / upto까지 모두 읽음으로
   tagStats    {}                                   전체 글에서 태그된 계정과 글 수
   lookup      {urls}                               링크 → 이미 모은 글(카드로 보여 줄 정보)
   findItems   {q}                                  모은 글을 제목·작성자로 찾기(글쓰기의 링크 넣기)
@@ -258,12 +258,14 @@ def max_post_id(db) -> int:
 NOTIF_SQL = """FROM cm_comments c JOIN cm_posts p ON p.id = c.post_id LEFT JOIN cm_comments pc ON pc.id = c.parent_id
                WHERE c.deleted = 0 AND c.author != ? AND (p.author = ? OR pc.author = ?)"""
 MAX_CMT_SQL = "SELECT COALESCE(MAX(id), 0) FROM cm_comments"
+# 안 읽은 알림: 기준 번호(notif)보다 뒤이고, 하나씩 읽은 목록(cm_notif_read)에 없는 것. 인자: (기준 번호, 사용자)
+UNREAD_SQL = "c.id > ? AND c.id NOT IN (SELECT comment_id FROM cm_notif_read WHERE user_id = ?)"
 
 
 def badges(db, uid: str, is_admin: bool) -> dict:
     """화면이 30초마다 상태를 읽을 때 같이 보내는 표시: 안 읽은 알림 수, 커뮤니티 새 글 여부, (관리자) 처리할 신고 수."""
     last = seen_get(db, uid, "notif", MAX_CMT_SQL)
-    n = db.execute(f"SELECT COUNT(*) {NOTIF_SQL} AND c.id > ?", (uid, uid, uid, last)).fetchone()[0]
+    n = db.execute(f"SELECT COUNT(*) {NOTIF_SQL} AND {UNREAD_SQL}", (uid, uid, uid, last, uid)).fetchone()[0]
     visit = seen_get(db, uid, "visit")
     new = db.execute("SELECT EXISTS(SELECT 1 FROM cm_posts WHERE id > ? AND author != ?)", (visit, uid)).fetchone()[0]
     out = {"notif": n, "newPosts": bool(new)}
@@ -275,19 +277,29 @@ def badges(db, uid: str, is_admin: bool) -> dict:
 def notifs(db, user):
     uid = user["id"]
     last = seen_get(db, uid, "notif", MAX_CMT_SQL)
-    rows = db.execute(f"""SELECT c.id, c.post_id, c.author, c.body, c.created_at, p.title, p.author = ? AS on_mine {NOTIF_SQL}
-                          ORDER BY c.id DESC LIMIT 30""", (uid, uid, uid, uid)).fetchall()
+    rows = db.execute(f"""SELECT c.id, c.post_id, c.author, c.body, c.created_at, p.title, p.author = ? AS on_mine,
+                                 ({UNREAD_SQL}) AS unread {NOTIF_SQL}
+                          ORDER BY c.id DESC LIMIT 30""", (uid, last, uid, uid, uid, uid)).fetchall()
     items = [{"id": r["id"], "post": r["post_id"], "title": r["title"], "author": r["author"], "body": r["body"][:90], "at": r["created_at"],
-              "kind": "post" if r["on_mine"] else "reply", "unread": r["id"] > last} for r in rows]
-    unread = db.execute(f"SELECT COUNT(*) {NOTIF_SQL} AND c.id > ?", (uid, uid, uid, last)).fetchone()[0]
+              "kind": "post" if r["on_mine"] else "reply", "unread": bool(r["unread"])} for r in rows]
+    unread = db.execute(f"SELECT COUNT(*) {NOTIF_SQL} AND {UNREAD_SQL}", (uid, uid, uid, last, uid)).fetchone()[0]
     return {"items": items, "unread": unread}
 
 
 def notif_read(db, user, p: dict):
-    upto = p.get("upto")
-    if isinstance(upto, bool) or not isinstance(upto, int) or upto < 0:
+    """알림 읽음: {id}는 그 알림 하나(알림을 눌렀을 때), {upto}는 그 번호까지 모두(모두 읽음)."""
+    uid = user["id"]
+    key = "id" if "id" in p else "upto"
+    n = p.get(key)
+    if isinstance(n, bool) or not isinstance(n, int) or n < 0:
         raise OpError("알림 번호가 올바르지 않습니다.")
-    seen_set(db, user["id"], "notif", min(upto, db.execute(MAX_CMT_SQL).fetchone()[0]))
+    if key == "id":
+        if n > seen_get(db, uid, "notif", MAX_CMT_SQL) and db.execute(f"SELECT 1 {NOTIF_SQL} AND c.id = ?", (uid, uid, uid, n)).fetchone():
+            db.execute("INSERT OR IGNORE INTO cm_notif_read(user_id, comment_id) VALUES (?, ?)", (uid, n))
+        return True
+    upto = min(n, db.execute(MAX_CMT_SQL).fetchone()[0])
+    seen_set(db, uid, "notif", upto)
+    db.execute("DELETE FROM cm_notif_read WHERE user_id = ? AND comment_id <= ?", (uid, upto))   # 기준 번호 앞은 따로 적어 둘 필요 없음
     return True
 
 
