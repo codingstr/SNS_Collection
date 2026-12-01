@@ -298,10 +298,12 @@ $("clear").addEventListener("click", async (e) => {
   clearTimeout(clearArmed); clearArmed = null; $("clear").textContent = "수집한 글 모두 삭제";
   try {
     await call("clearItems");
-    items = []; serverItems = [];
-    await pullSeen(); // 서버가 본 글 기록도 비웠음: 이 기기의 읽음 표시도 지웁니다(다른 기기는 다음에 맞출 때)
+    // 공지 글은 지우지 않고 읽음 표시도 그대로 둡니다(공지 그룹 설정대로 보임. 서버 api_call.py의 clearItems)
+    const keepN = (it) => viasOf(it).some((v) => NOTICE_IDS.has(v));
+    items = items.filter(keepN); serverItems = serverItems.filter(keepN);
+    await pullSeen(); // 서버가 본 글 기록도 비웠음: 이 기기의 읽음 표시도 지웁니다(공지 글은 서버 기록에서 다시 받음. 다른 기기는 다음에 맞출 때)
     renderTabs(); renderList(); renderWork();
-    toast("모은 글과 읽음 표시를 모두 지웠습니다. 다음 수집부터 다시 모입니다.");
+    toast("모은 글과 읽음 표시를 모두 지웠습니다(공지는 그대로). 다음 수집부터 다시 모입니다.");
   } catch (err) { showErr(err); }
 });
 

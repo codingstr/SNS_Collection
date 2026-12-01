@@ -202,11 +202,17 @@ def get_db():
         conn.close()
 
 
-def reset_seen(db, uid: str):
-    """본 글 기록 비우기: 서버 기록을 지우고 비운 시각을 남깁니다. 기기들은 다음에 맞출 때 이 시각을 보고 자기 기록도 버립니다."""
+def reset_seen(db, uid: str, keep_notice: bool = False):
+    """본 글 기록 비우기: 서버 기록을 지우고 비운 시각을 남깁니다. 기기들은 다음에 맞출 때 이 시각을 보고 자기 기록도 버린 뒤 서버 기록을 다시 받습니다.
+    keep_notice: 공지 글의 읽음 기록은 남김('수집한 글 모두 삭제'는 공지에 영향 없음. 안 그러면 '새 공지가 있을 때만'인 공지 그룹이 다시 나타남)"""
     now = int(time.time() * 1000)
     db.execute("INSERT OR IGNORE INTO user_state(user_id) VALUES (?)", (uid,))
     db.execute("UPDATE user_state SET seen_reset = ? WHERE user_id = ?", (now, uid))
+    if keep_notice:
+        from notice import NOTICE_IDS
+        marks = ",".join("?" * len(NOTICE_IDS))
+        return db.execute(f"DELETE FROM seen WHERE user_id = ? AND item_id NOT IN (SELECT item_id FROM item_via WHERE via IN ({marks}))",
+                          (uid, *NOTICE_IDS)).rowcount
     return db.execute("DELETE FROM seen WHERE user_id = ?", (uid,)).rowcount
 
 

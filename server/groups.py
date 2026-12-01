@@ -192,8 +192,10 @@ def apply_effective(accounts: list, groups: list) -> list:
 
 def normalize(tracked_raw, groups_raw=None, old_groups=None) -> tuple:
     """화면·관리 탭·DB 변환이 보낸 값을 검사해 (계정, 그룹)으로 돌려줍니다.
-    groups_raw가 없으면: 계정에 예전 그룹 값이 있으면 그것으로 만들고(예전 화면), 없으면 저장된 그룹(old_groups)을 그대로 씁니다."""
-    legacy = groups_raw is None and has_legacy_groups(tracked_raw)
+    groups_raw가 없으면: 저장된 그룹(old_groups)이 있으면 그것을 그대로 쓰고(예전 화면이 보낸 계정의 그룹 값은 무시),
+    저장된 그룹도 없을 때(DB 변환)만 계정에 적힌 예전 그룹 값으로 만듭니다.
+    (예전 화면의 계정 목록에는 서버가 보낸 계정만 있어 그룹 값이 거의 비어 있으므로, 그것으로 다시 만들면 다른 그룹이 모두 없어짐)"""
+    legacy = groups_raw is None and old_groups is None and has_legacy_groups(tracked_raw)
     accounts = clean_accounts(tracked_raw, legacy=legacy)
     if groups_raw is None:
         groups_raw = groups_from_legacy(tracked_raw) if legacy else (old_groups or [])

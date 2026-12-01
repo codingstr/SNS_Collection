@@ -383,7 +383,7 @@ def handle(db, me: str, act: str, p: dict):
     if act == "clearItems":
         _state(db, uid)
         db.execute("UPDATE user_state SET cleared_before = ? WHERE user_id = ?", (now_ms(), uid))
-        reset_seen(db, uid)   # 사용자의 '수집한 글 모두 삭제'와 같이 읽음 표시도 비움
+        reset_seen(db, uid, keep_notice=True)   # 사용자의 '수집한 글 모두 삭제'와 같이 읽음 표시도 비움(공지 글은 그대로)
         return True
     if act == "clearSeen":
         return reset_seen(db, uid)   # 서버 기록 + 그 사용자의 모든 기기(다음에 맞출 때)

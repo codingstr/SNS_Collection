@@ -166,8 +166,9 @@ def handle(db, uid: str, op: str, p: dict):
     if op == "clearItems":
         load_state(db, uid)
         db.execute("UPDATE user_state SET cleared_before = ? WHERE user_id = ?", (int(time.time() * 1000), uid))
-        # 같은 글이 다시 모여도 예전 '읽음' 표시가 남지 않도록 본 글 기록도 비웁니다(모든 기기)
-        reset_seen(db, uid)
+        # 같은 글이 다시 모여도 예전 '읽음' 표시가 남지 않도록 본 글 기록도 비웁니다(모든 기기).
+        # 공지 글은 지우지 않으므로(items_for) 공지의 읽음 기록도 그대로 둡니다
+        reset_seen(db, uid, keep_notice=True)
         return True
 
     if op == "avatars":
