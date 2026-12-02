@@ -1308,7 +1308,7 @@ html[data-design="bento"][data-theme="dark"] #storyBar{background:rgba(34,34,32,
 html[data-design="bento"] #storyBar.dragging{cursor:grabbing}
 html[data-design="bento"] #storyBar .story{flex:none;display:flex;flex-direction:column;align-items:center;gap:6px;width:74px;padding:2px 0 0;margin:0;border:0;border-radius:14px;background:none;box-shadow:none;color:var(--fg);cursor:pointer;font:inherit;-webkit-touch-callout:none;-webkit-tap-highlight-color:transparent}
 html[data-design="bento"] #storyBar .sring{position:relative;display:block;width:64px;height:64px;padding:2px;border-radius:50%;box-sizing:border-box;background:var(--line);transition:transform .15s ease}
-html[data-design="bento"] #storyBar .story.on .sring{padding:3px;background:linear-gradient(45deg,#f9a03f,#f05c40 30%,#e1306c 55%,#c13584 75%,#833ab4)}
+html[data-design="bento"] #storyBar .story.on .sring{padding:3px;background:var(--accent)}
 html[data-design="bento"] #storyBar .sinner{display:block;width:100%;height:100%;padding:2px;border-radius:50%;box-sizing:border-box;background:var(--card)}
 html[data-design="bento"] #storyBar .sface{display:flex;align-items:center;justify-content:center;width:100%;height:100%;border-radius:50%;object-fit:cover;box-sizing:border-box;background:var(--soft);color:var(--fg);font-weight:700;font-size:20px;line-height:1;border:0;box-shadow:none}
 /* 그룹 줄 맨 앞 '보기 기준' 버튼(js/stories.js): 매체 모드면 그 매체 아이콘을 꽉 채워 보여 줌 */

@@ -5,11 +5,14 @@
    - 안 읽은 글이 있는 그룹은 이름 오른쪽 위에 빨간 점이 붙고, 줄의 앞쪽으로 옵니다.
    - 사진을 우클릭(휴대폰은 길게 누르기)하면 한 번 확인한 뒤 그 그룹의 글을 모두 읽음으로 표시합니다.
    - 매체 탭(유튜브·X·인스타그램)에서는 그 매체의 글이 있는 그룹만 보여 줍니다(이미 고른 그룹은 풀 수 있게 남겨 둠).
+   - 오른쪽 위 보기가 '새 글만'·'새 글 계정'이면 안 읽은 글이 있는 그룹만 보여 줍니다(매체 탭에서는 그 매체의 안 읽은 글).
+     고른 그룹과, 보는 중에 다 읽어 빨간 점이 사라진 그룹은 목록을 다시 그릴 때까지 남겨 둡니다(글 목록과 같게).
    숨긴 그룹(추적 계정 관리에서 숨김)은 이 줄에 나오지 않습니다. 사람(그룹) 계산은 list.js의 peopleMap. */
 let storySig = "", storyScroll = 0;
 
 // 그룹마다: 안 읽은 글 ID, 가장 최근 글 시각, 이름 옆 사진에 쓸 계정
-function storyData() {
+// keep: 안 읽은 글이 없어도 남길 그룹 이름(지금 줄에 보이는 그룹. renderStories에서 넘김)
+function storyData(keep) {
   const vp = visiblePeople();
   if (!vp.length) return null;
   // 계정마다 기간 안의 글(공동 게시물은 이어진 계정마다). 그룹마다 그 그룹의 숨김 설정으로 거릅니다(pShows)
@@ -21,18 +24,22 @@ function storyData() {
   const sel = effSel();
   // 매체 탭에서는 그 매체 글이 하나도 없는 그룹을 뺍니다. 고른 그룹은 남겨 둡니다(안 보이면 풀 수가 없어 빈 화면의 이유를 알 수 없음).
   const plat = activeTab !== "people" && activeTab !== "all" ? activeTab : "";
+  const onlyNew = newView !== "all";   // '새 글만'·'새 글 계정': 안 읽은 글이 있는 그룹만
   const list = [];
   vp.forEach((p) => {
     const unread = new Set();
-    let latest = 0, hasPlat = false;
+    let latest = 0, hasPlat = false, newPlat = false;
     p.ids.forEach((id) => (byVia.get(id) || []).forEach((it) => {
       if (!pShows(p, id, it)) return;
       const t = publishedMs(it);
       if (t > latest) latest = t;
-      if (!seen.has(it.id)) unread.add(it.id);   // 그룹 안 두 계정의 공동 게시물은 한 번만
-      if (plat && tabOf(it.source) === plat) hasPlat = true;
+      const isNew = !seen.has(it.id);
+      if (isNew) unread.add(it.id);   // 그룹 안 두 계정의 공동 게시물은 한 번만
+      if (plat && tabOf(it.source) === plat) { hasPlat = true; if (isNew) newPlat = true; }
     }));
-    if (plat && !hasPlat && !sel.has(p.name)) return;
+    const stay = sel.has(p.name) || (keep && keep.has(p.name));
+    if (plat && !hasPlat && !stay) return;
+    if (onlyNew && !(plat ? newPlat : unread.size) && !stay) return;
     const accs = personAccounts(p);
     const chosen = facePick(accs);
     list.push({ p, unread: [...unread], latest, chosen, on: sel.has(p.name) });
@@ -282,7 +289,7 @@ function renderStories() {
   refreshSideUnread();
   const cur = document.getElementById("storyBar");
   if (!cur || !cur.isConnected) return;
-  const d = storyData();
+  const d = storyData(new Set(Array.from(cur.children).map((x) => x.dataset.name).filter(Boolean)));
   if (!d) { cur.remove(); storySig = ""; return; }
   if (storySigOf(d) === storySig) return;
   storyScroll = cur.scrollLeft;
