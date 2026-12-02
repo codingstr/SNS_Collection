@@ -1,4 +1,5 @@
-"""SQLite 데이터베이스 (server/data/app.db 파일 하나에 모두 저장됩니다)."""
+"""SQLite 데이터베이스 (server/data/app.db 파일 하나에 모두 저장됩니다).
+시각은 모두 밀리초(1970-01-01 UTC부터 센 값)입니다. 보기: datetime(칸 / 1000, 'unixepoch', 'localtime')"""
 import json
 import sqlite3
 import time
@@ -12,9 +13,8 @@ CREATE TABLE IF NOT EXISTS users (
   id          TEXT PRIMARY KEY,            -- 로그인 아이디 (소문자)
   salt        TEXT NOT NULL,
   hash        TEXT NOT NULL,               -- scrypt(비밀번호, salt)
-  token       TEXT NOT NULL DEFAULT '',    -- (사용 안 함: 예전 확장 연결 코드)
   sv          INTEGER NOT NULL DEFAULT 0,  -- 세션 버전: 비밀번호를 바꾸면 +1 → 예전 세션 무효
-  created_at  INTEGER NOT NULL,
+  created_at  INTEGER NOT NULL,            -- 가입 시각
   is_admin    INTEGER NOT NULL DEFAULT 0,  -- 관리자(웹의 '관리' 탭). 가입으로는 만들 수 없고 admin_setup으로만 정합니다
   must_change INTEGER NOT NULL DEFAULT 0   -- 관리자가 비밀번호를 초기화함: 다음 로그인 때 새 비밀번호로 바꾸라고 안내
 );
@@ -22,7 +22,7 @@ CREATE TABLE IF NOT EXISTS sessions (
   hash        TEXT PRIMARY KEY,            -- sha256(세션 값). 원래 값은 저장하지 않습니다
   user_id     TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
   sv          INTEGER NOT NULL,
-  expires_at  INTEGER NOT NULL
+  expires_at  INTEGER NOT NULL             -- 만료 시각(30일 뒤)
 );
 CREATE INDEX IF NOT EXISTS sessions_user ON sessions(user_id);
 -- 사용자별 상태
@@ -46,24 +46,25 @@ CREATE TABLE IF NOT EXISTS items (
   thumb           TEXT NOT NULL DEFAULT '',
   published_at    TEXT NOT NULL DEFAULT '',
   published_text  TEXT NOT NULL DEFAULT '',
-  via             TEXT NOT NULL DEFAULT '',     -- 처음 모은 추적 계정 (예: youtube:채널핸들). 실제 연결은 item_via
   collected_at    INTEGER NOT NULL,             -- 처음 모은 시각(밀리초)
   seen_at         INTEGER NOT NULL DEFAULT 0,   -- 마지막으로 다시 본 시각(밀리초). '글 모두 삭제' 뒤에 다시 모으면 다시 보이게 하는 데 씀
   updated_at      INTEGER NOT NULL DEFAULT 0,   -- 내용(제목·썸네일·날짜 등)이 실제로 바뀐 시각(밀리초). 화면의 글 목록 버전에 씀
   detail          TEXT NOT NULL DEFAULT ''      -- 유튜브 게시물 자세히 보기 내용(JSON: 전체 본문·사진·첨부 영상·작성자 사진). 그 밖의 글은 빈칸
 );
--- 글 ↔ 추적 계정 연결. 같은 계정을 사용자마다 다른 이름(@핸들 / 채널 주소)으로 추가해도 각자 글이 보이게 합니다.
+-- 글 ↔ 추적 계정 연결(예: youtube:채널핸들). 한 글이 여러 계정에 이어질 수 있고(공동 게시물, 같은 계정을 @핸들·채널 주소로 따로 추가),
+-- 사용자 화면은 이 표로 "내 추적 계정의 글"을 찾습니다.
 CREATE TABLE IF NOT EXISTS item_via (
   item_id         TEXT NOT NULL REFERENCES items(id) ON DELETE CASCADE,
   via             TEXT NOT NULL,
   PRIMARY KEY (item_id, via)
 );
 CREATE INDEX IF NOT EXISTS item_via_via ON item_via(via);
--- 계정 프로필 사진(검색 결과에서 받은 작은 데이터 주소). 모든 사용자·기기가 같이 씁니다.
+-- 계정 프로필 사진(검색 결과에서 받은 작은 이미지). 모든 사용자·기기가 같이 씁니다. 화면에는 데이터 주소로 보냄(api_call.py)
 CREATE TABLE IF NOT EXISTS avatars (
   id              TEXT PRIMARY KEY,             -- 추적 계정 ID (예: x:handle)
-  data            TEXT NOT NULL,                -- data:image/...;base64,...
-  at              INTEGER NOT NULL
+  mime            TEXT NOT NULL,                -- image/jpeg 등
+  data            BLOB NOT NULL,                -- 이미지
+  at              INTEGER NOT NULL              -- 받은 시각
 );
 -- 인스타그램 썸네일 보관(thumbs.py). 인스타 그림 주소는 며칠 뒤 만료되므로 받아서 줄인 JPEG를 둡니다. 주소는 /api/thumb/글 ID
 CREATE TABLE IF NOT EXISTS thumbs (
@@ -86,7 +87,7 @@ CREATE TABLE IF NOT EXISTS kv (
 CREATE TABLE IF NOT EXISTS rate_limits (
   key         TEXT PRIMARY KEY,            -- sha256(종류:IP[:아이디])
   count       INTEGER NOT NULL,
-  reset_at    INTEGER NOT NULL
+  reset_at    INTEGER NOT NULL             -- 이 시각이 지나면 다시 1부터 셈
 );
 -- 페이지별 수집 범위 기억(이미 모은 글에서 멈춰도 되는지 판단). collector/runner.py의 cover_plan 참고
 CREATE TABLE IF NOT EXISTS coverage (
@@ -112,17 +113,18 @@ CREATE TABLE IF NOT EXISTS cm_posts (
   cat         TEXT NOT NULL,               -- 일반 / 질문 / 소식 / 공지(관리자만)
   title       TEXT NOT NULL,
   body        TEXT NOT NULL,
-  tags        TEXT NOT NULL DEFAULT '[]',  -- 태그한 SNS 계정(JSON: [{id, platform, label}]). 거르기는 cm_tags로
-  links       TEXT NOT NULL DEFAULT '[]',  -- 링크 주소(JSON)
-  imgs        TEXT NOT NULL DEFAULT '[]',  -- 첨부 이미지 열쇠(JSON). 내용은 cm_images
-  created_at  INTEGER NOT NULL,            -- 밀리초
+  links       TEXT NOT NULL DEFAULT '[]',  -- 링크 주소(JSON). 태그한 계정은 cm_tags, 첨부 이미지는 cm_images
+  created_at  INTEGER NOT NULL,
   edited_at   INTEGER NOT NULL DEFAULT 0   -- 마지막으로 고친 시각(밀리초). 0이면 고친 적 없음
 );
 CREATE INDEX IF NOT EXISTS cm_posts_author ON cm_posts(author);
--- 글 ↔ 태그한 계정(예: x:handle). 그룹 커뮤니티는 그 그룹 계정 중 하나라도 태그된 글을 보여 줍니다.
+-- 글에 태그한 SNS 계정. 그룹 커뮤니티는 그 그룹 계정 중 하나라도 태그된 글을 보여 줍니다.
 CREATE TABLE IF NOT EXISTS cm_tags (
   post_id     INTEGER NOT NULL REFERENCES cm_posts(id) ON DELETE CASCADE,
-  tag         TEXT NOT NULL,
+  tag         TEXT NOT NULL,               -- 계정 ID(예: x:handle)
+  platform    TEXT NOT NULL DEFAULT '',    -- youtube / x / instagram
+  label       TEXT NOT NULL DEFAULT '',    -- 보여 줄 이름(예: @NASA)
+  pos         INTEGER NOT NULL DEFAULT 0,  -- 글에 붙인 순서(0부터)
   PRIMARY KEY (post_id, tag)
 );
 CREATE INDEX IF NOT EXISTS cm_tags_tag ON cm_tags(tag);
@@ -149,24 +151,31 @@ CREATE TABLE IF NOT EXISTS cm_images (
   key         TEXT PRIMARY KEY,            -- 추측할 수 없는 임의 문자열
   post_id     INTEGER NOT NULL REFERENCES cm_posts(id) ON DELETE CASCADE,
   mime        TEXT NOT NULL,
-  data        BLOB NOT NULL
+  data        BLOB NOT NULL,
+  pos         INTEGER NOT NULL DEFAULT 0   -- 글에 붙인 순서(0부터)
 );
 CREATE INDEX IF NOT EXISTS cm_images_post ON cm_images(post_id);
 -- 사용자별 '어디까지 봤는지'(글·댓글 번호). 기기끼리 같이 씁니다.
---   scope: all(전체 커뮤니티) / g:그룹 ID(그룹 커뮤니티) → 카드의 새 글 수, visit(커뮤니티 화면) → 위쪽 '커뮤니티' 버튼의 새 글 점,
---          notif(댓글 알림, 댓글 번호)
+--   scope: all(전체 커뮤니티) / g:그룹 ID(그룹 커뮤니티) → 카드의 새 글 수, visit(커뮤니티 화면) → 위쪽 '커뮤니티' 버튼의 새 글 점
+--   (댓글 알림의 읽음은 cm_notifs.read에 따로 적습니다)
 CREATE TABLE IF NOT EXISTS cm_seen (
   user_id     TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
   scope       TEXT NOT NULL,
   last_id     INTEGER NOT NULL,
   PRIMARY KEY (user_id, scope)
 );
--- 댓글 알림 중 하나씩 읽은 것(알림을 눌러 읽음). 그보다 앞은 cm_seen의 notif(모두 읽음·처음 기준)로 셉니다
-CREATE TABLE IF NOT EXISTS cm_notif_read (
+-- 댓글 알림: 한 줄이 알림 하나(받는 사람, 댓글). 댓글을 달 때 받는 사람을 정해 적어 둡니다(community.notify_targets).
+--   kind: post(내 글에 댓글) / reply(내 댓글에 답글: 답글이 달린 맨 위 댓글의 작성자, 그리고 답글의 답글이면 답을 받은(@로 태그된) 사람)
+--   read: 1이면 읽음(알림을 누름 · 모두 읽음). 알림 목록·안 읽은 수·읽음 처리 모두 이 표 하나로 합니다
+--   한 댓글에 한 사람은 한 번만(글쓴이면 post). 쓴 사람 자신은 받지 않음. 댓글이나 사용자를 지우면 같이 지워짐
+CREATE TABLE IF NOT EXISTS cm_notifs (
   user_id     TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
   comment_id  INTEGER NOT NULL REFERENCES cm_comments(id) ON DELETE CASCADE,
+  kind        TEXT NOT NULL,
+  read        INTEGER NOT NULL DEFAULT 0,
   PRIMARY KEY (user_id, comment_id)
 ) WITHOUT ROWID;
+CREATE INDEX IF NOT EXISTS cm_notifs_comment ON cm_notifs(comment_id);
 -- 스크랩(나중에 볼 글)
 CREATE TABLE IF NOT EXISTS cm_scraps (
   user_id     TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
@@ -175,18 +184,25 @@ CREATE TABLE IF NOT EXISTS cm_scraps (
   PRIMARY KEY (user_id, post_id)
 );
 -- 신고. 관리자가 관리 탭에서 지우거나 기각할 때까지 그대로 둡니다(자동으로 숨기지 않음).
-CREATE TABLE IF NOT EXISTS cm_reports (
+"""
+# 신고 표(버전 11에서 다시 만들므로 따로 둠). comment_id가 NULL이면 글 신고, 아니면 그 댓글 신고(댓글이 없어지면 신고도 같이 지워짐).
+# 한 사람은 같은 글·같은 댓글을 한 번만 신고(부분 색인 두 개)
+REPORTS_TABLE = """CREATE TABLE IF NOT EXISTS {name} (
   id          INTEGER PRIMARY KEY AUTOINCREMENT,
   post_id     INTEGER NOT NULL REFERENCES cm_posts(id) ON DELETE CASCADE,
-  comment_id  INTEGER NOT NULL DEFAULT 0,  -- 0이면 글 신고, 아니면 그 댓글 신고(댓글을 지우면 신고도 지움)
+  comment_id  INTEGER REFERENCES cm_comments(id) ON DELETE CASCADE,
   reporter    TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
   reason      TEXT NOT NULL,
   memo        TEXT NOT NULL DEFAULT '',
-  created_at  INTEGER NOT NULL,
-  UNIQUE (reporter, post_id, comment_id)
-);
-"""
-SCHEMA_VERSION = 8   # PRAGMA user_version. 한 번만 하면 되는 변환은 이 번호로 건너뜁니다.
+  created_at  INTEGER NOT NULL
+)"""
+REPORTS_INDEXES = (
+    "CREATE UNIQUE INDEX IF NOT EXISTS cm_reports_post_once ON cm_reports(reporter, post_id) WHERE comment_id IS NULL",
+    "CREATE UNIQUE INDEX IF NOT EXISTS cm_reports_cmt_once ON cm_reports(reporter, comment_id) WHERE comment_id IS NOT NULL",
+    "CREATE INDEX IF NOT EXISTS cm_reports_comment ON cm_reports(comment_id)",
+)
+SCHEMA += REPORTS_TABLE.format(name="cm_reports") + ";\n"
+SCHEMA_VERSION = 11   # PRAGMA user_version. 한 번만 하면 되는 변환은 이 번호로 건너뜁니다.
 
 
 @contextmanager
@@ -238,7 +254,7 @@ def delete_user(db, uid: str):
            WHERE c.author = ? AND c.parent_id IS NULL AND p.author != ?
              AND EXISTS (SELECT 1 FROM cm_comments r WHERE r.parent_id = c.id AND r.author != ?)""", (uid, uid, uid))]
     if keep:
-        db.execute("INSERT OR IGNORE INTO users(id, salt, hash, token, sv, created_at) VALUES (?, '', '-', '', 0, 0)", (GHOST_ID,))
+        db.execute("INSERT OR IGNORE INTO users(id, salt, hash, sv, created_at) VALUES (?, '', '-', 0, 0)", (GHOST_ID,))
         marks = ",".join("?" * len(keep))
         db.execute(f"DELETE FROM cm_reports WHERE comment_id IN ({marks})", keep)
         db.execute(f"UPDATE cm_comments SET author = ?, deleted = 1, body = '', edited_at = 0 WHERE id IN ({marks})", (GHOST_ID, *keep))
@@ -247,10 +263,74 @@ def delete_user(db, uid: str):
 
 
 def cm_cleanup(db):
-    """커뮤니티 뒷정리: 답글이 모두 없어진 '지운 댓글' 자리, 없는 댓글을 가리키는 신고."""
+    """커뮤니티 뒷정리: 답글이 모두 없어진 '지운 댓글' 자리(댓글 신고는 댓글과 같이 지워짐)."""
     db.execute("""DELETE FROM cm_comments WHERE deleted = 1
                   AND NOT EXISTS (SELECT 1 FROM cm_comments r WHERE r.parent_id = cm_comments.id)""")
-    db.execute("DELETE FROM cm_reports WHERE comment_id != 0 AND comment_id NOT IN (SELECT id FROM cm_comments)")
+
+
+def migrate_v11(db):
+    """버전 11: 알아보기 쉽게 정리(성능은 같음).
+    - 시각을 모두 밀리초로: users.created_at · sessions.expires_at · rate_limits.reset_at(초였음)
+    - 쓰지 않던 users.token, cm_tags·item_via와 겹치던 cm_posts.tags·cm_posts.imgs·items.via 칸을 없앰
+      (태그 이름·순서는 cm_tags.platform·label·pos, 이미지 순서는 cm_images.pos로 옮김)
+    - avatars: 데이터 주소 글자 → mime + BLOB
+    - cm_reports: 글 신고를 comment_id 0 → NULL로, 댓글 신고는 댓글에 연결(댓글이 없어지면 신고도 같이 지워짐)"""
+    cols = lambda t: {r["name"] for r in db.execute(f"PRAGMA table_info({t})")}  # noqa: E731
+    for table, col in (("users", "created_at"), ("sessions", "expires_at"), ("rate_limits", "reset_at")):
+        db.execute(f"UPDATE {table} SET {col} = {col} * 1000 WHERE {col} > 0 AND {col} < 100000000000")   # 초(11자리 미만)만
+    if "token" in cols("users"):
+        db.execute("ALTER TABLE users DROP COLUMN token")
+    tag_cols = cols("cm_tags")
+    for col, typ in (("platform", "TEXT NOT NULL DEFAULT ''"), ("label", "TEXT NOT NULL DEFAULT ''"), ("pos", "INTEGER NOT NULL DEFAULT 0")):
+        if col not in tag_cols:
+            db.execute(f"ALTER TABLE cm_tags ADD COLUMN {col} {typ}")
+    if "pos" not in cols("cm_images"):
+        db.execute("ALTER TABLE cm_images ADD COLUMN pos INTEGER NOT NULL DEFAULT 0")
+    post_cols = cols("cm_posts")
+    if "tags" in post_cols:
+        for r in db.execute("SELECT id, tags FROM cm_posts").fetchall():
+            try:
+                tags = json.loads(r["tags"] or "[]")
+            except ValueError:
+                tags = []
+            for i, t in enumerate(t for t in tags if isinstance(t, dict) and isinstance(t.get("id"), str)):
+                db.execute("""INSERT INTO cm_tags(post_id, tag, platform, label, pos) VALUES (?, ?, ?, ?, ?)
+                              ON CONFLICT(post_id, tag) DO UPDATE SET platform = excluded.platform, label = excluded.label, pos = excluded.pos""",
+                           (r["id"], t["id"], t["id"].split(":", 1)[0], str(t.get("label") or "")[:60], i))
+        db.execute("ALTER TABLE cm_posts DROP COLUMN tags")
+    db.execute("UPDATE cm_tags SET platform = substr(tag, 1, instr(tag, ':') - 1) WHERE platform = '' AND instr(tag, ':') > 0")
+    if "imgs" in post_cols:
+        for r in db.execute("SELECT id, imgs FROM cm_posts").fetchall():
+            try:
+                keys = json.loads(r["imgs"] or "[]")
+            except ValueError:
+                keys = []
+            db.executemany("UPDATE cm_images SET pos = ? WHERE key = ? AND post_id = ?", [(i, k, r["id"]) for i, k in enumerate(keys) if isinstance(k, str)])
+        db.execute("ALTER TABLE cm_posts DROP COLUMN imgs")
+    if "via" in cols("items"):
+        db.execute("INSERT OR IGNORE INTO item_via(item_id, via) SELECT id, via FROM items WHERE via != ''")
+        db.execute("ALTER TABLE items DROP COLUMN via")
+    if "mime" not in cols("avatars"):
+        import base64
+        import re
+        rows = db.execute("SELECT id, data, at FROM avatars").fetchall()
+        db.execute("CREATE TABLE avatars_v11 (id TEXT PRIMARY KEY, mime TEXT NOT NULL, data BLOB NOT NULL, at INTEGER NOT NULL)")
+        for r in rows:
+            m = re.match(r"^data:([\w/+.-]+)(?:;[^,;]*)*;base64,(.+)$", r["data"] or "", re.S)
+            if m:
+                try:
+                    db.execute("INSERT INTO avatars_v11(id, mime, data, at) VALUES (?, ?, ?, ?)", (r["id"], m.group(1), base64.b64decode(m.group(2)), r["at"]))
+                except ValueError:
+                    pass   # 읽을 수 없는 사진은 버림(다음에 다시 받음)
+        db.execute("DROP TABLE avatars")
+        db.execute("ALTER TABLE avatars_v11 RENAME TO avatars")
+    if next((r["notnull"] for r in db.execute("PRAGMA table_info(cm_reports)") if r["name"] == "comment_id"), 0):
+        db.execute(REPORTS_TABLE.format(name="cm_reports_v11"))
+        db.execute("""INSERT INTO cm_reports_v11(id, post_id, comment_id, reporter, reason, memo, created_at)
+                      SELECT id, post_id, NULLIF(comment_id, 0), reporter, reason, memo, created_at FROM cm_reports
+                      WHERE comment_id = 0 OR comment_id IN (SELECT id FROM cm_comments)""")
+        db.execute("DROP TABLE cm_reports")
+        db.execute("ALTER TABLE cm_reports_v11 RENAME TO cm_reports")
 
 
 def init_db():
@@ -287,7 +367,8 @@ def init_db():
             # 한 번만 하면 되는 변환(예전에는 켤 때마다 전체 표를 훑었음)
             db.execute("UPDATE items SET seen_at = collected_at WHERE seen_at = 0")
             db.execute("UPDATE items SET updated_at = MAX(collected_at, seen_at) WHERE updated_at = 0")
-            db.execute("INSERT OR IGNORE INTO item_via(item_id, via) SELECT id, via FROM items WHERE via != ''")
+            if "via" in {r["name"] for r in db.execute("PRAGMA table_info(items)")}:   # 버전 11에서 없앤 칸(새 DB에는 없음)
+                db.execute("INSERT OR IGNORE INTO item_via(item_id, via) SELECT id, via FROM items WHERE via != ''")
             db.execute("DROP INDEX IF EXISTS items_via")   # item_via 표를 쓰면서 쓰이지 않게 된 색인
             # 예전에는 페이지별 수집 범위를 kv 한 칸에 JSON 하나로 두었습니다 → coverage 표로 옮깁니다.
             row = db.execute("SELECT value FROM kv WHERE key = 'coverage'").fetchone()
@@ -354,11 +435,41 @@ def init_db():
                            (json.dumps(tracked, ensure_ascii=False), json.dumps(groups, ensure_ascii=False), uid))
                 for g in groups[1:]:
                     db.execute("UPDATE OR IGNORE cm_seen SET scope = ? WHERE user_id = ? AND scope = ?", ("g:" + g["id"], uid, "g:" + g["name"]))
+        if ver < 9:
+            # 알림 받는 사람을 cm_notifs에 적어 두게 됨: 지금까지의 댓글로 채웁니다(예전 규칙: 내 글의 댓글 · 내 댓글의 답글).
+            # 답글의 답글은 예전에 본문 앞에 "@아이디 "만 붙여 저장했으므로, 그 아이디(가입한 사용자)에게도 알림을 만듭니다.
+            db.execute("""INSERT OR IGNORE INTO cm_notifs(user_id, comment_id, kind)
+                          SELECT p.author, c.id, 'post' FROM cm_comments c JOIN cm_posts p ON p.id = c.post_id
+                          WHERE c.author != p.author""")
+            db.execute("""INSERT OR IGNORE INTO cm_notifs(user_id, comment_id, kind)
+                          SELECT pc.author, c.id, 'reply' FROM cm_comments c JOIN cm_comments pc ON pc.id = c.parent_id
+                          WHERE c.author != pc.author AND pc.author != ?""", (GHOST_ID,))
+            db.execute("""INSERT OR IGNORE INTO cm_notifs(user_id, comment_id, kind)
+                          SELECT u.id, c.id, 'reply' FROM cm_comments c JOIN users u
+                            ON substr(c.body, 1, length(u.id) + 2) = '@' || u.id || ' '
+                          WHERE c.parent_id IS NOT NULL AND u.id != c.author AND u.id != ?""", (GHOST_ID,))
+        if ver < 10:
+            # 알림 읽음을 cm_notifs.read 하나로: 예전 방식(cm_seen의 notif 기준 번호 이하 + 하나씩 읽은 cm_notif_read)을 옮기고 지웁니다.
+            # 기준 번호가 없던 사용자는 예전에도 처음 볼 때 그때의 마지막 댓글 번호부터 셌으므로, 지금 있는 알림은 모두 읽음으로.
+            if "read" not in {r["name"] for r in db.execute("PRAGMA table_info(cm_notifs)")}:
+                db.execute("ALTER TABLE cm_notifs ADD COLUMN read INTEGER NOT NULL DEFAULT 0")
+            db.execute("""UPDATE cm_notifs SET read = 1 WHERE comment_id <= COALESCE(
+                            (SELECT last_id FROM cm_seen s WHERE s.user_id = cm_notifs.user_id AND s.scope = 'notif'),
+                            (SELECT COALESCE(MAX(id), 0) FROM cm_comments))""")
+            if db.execute("SELECT 1 FROM sqlite_master WHERE type='table' AND name='cm_notif_read'").fetchone():
+                db.execute("""UPDATE cm_notifs SET read = 1 WHERE EXISTS (SELECT 1 FROM cm_notif_read r
+                              WHERE r.user_id = cm_notifs.user_id AND r.comment_id = cm_notifs.comment_id)""")
+                db.execute("DROP TABLE cm_notif_read")
+            db.execute("DELETE FROM cm_seen WHERE scope = 'notif'")
+        if ver < 11:
+            migrate_v11(db)
+        for sql in REPORTS_INDEXES:
+            db.execute(sql)
         if ver < SCHEMA_VERSION:
             db.execute(f"PRAGMA user_version = {SCHEMA_VERSION}")
         # 탈퇴한 사용자의 댓글 자리를 맡는 예약 계정(없으면 만듦. 로그인할 수 없음)과 커뮤니티 뒷정리(예전 탈퇴로 남은 신고 등)
-        db.execute("INSERT OR IGNORE INTO users(id, salt, hash, token, sv, created_at) VALUES (?, '', '-', '', 0, 0)", (GHOST_ID,))
+        db.execute("INSERT OR IGNORE INTO users(id, salt, hash, sv, created_at) VALUES (?, '', '-', 0, 0)", (GHOST_ID,))
         cm_cleanup(db)
-        now = int(time.time())
+        now = int(time.time() * 1000)
         db.execute("DELETE FROM sessions WHERE expires_at < ?", (now,))
         db.execute("DELETE FROM rate_limits WHERE reset_at < ?", (now,))

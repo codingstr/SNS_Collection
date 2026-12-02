@@ -323,20 +323,20 @@ def save_items(raw_items, via: str, ig_dates=None) -> int:
             old = olds.get(it["id"])
             if old is None:
                 ins.append((it["id"], it["source"], it["url"], it["title"], it["author"], it["thumb"],
-                            it["published_at"], it["published_text"], via, now, now, now, it["detail"]))
+                            it["published_at"], it["published_text"], now, now, now, it["detail"]))
                 continue
             m = {k: (it[k] or old[k]) for k in MERGE_KEYS}
             m["published_at"] = earlier(old["published_at"], it["published_at"]) if old["published_at"] and it["published_at"] else (it["published_at"] or old["published_at"])
             changed = any(m[k] != old[k] for k in (*MERGE_KEYS, "published_at"))
             upd.append((m["url"], m["title"], m["author"], m["thumb"], m["published_text"], m["published_at"],
-                        old["via"] or via, now, now if changed else old["updated_at"], it["detail"] or old["detail"], it["id"]))
+                        now, now if changed else old["updated_at"], it["detail"] or old["detail"], it["id"]))
         if ins:
             db.executemany(
-                """INSERT OR IGNORE INTO items(id, source, url, title, author, thumb, published_at, published_text, via, collected_at, seen_at, updated_at, detail)
-                   VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)""", ins)
+                """INSERT OR IGNORE INTO items(id, source, url, title, author, thumb, published_at, published_text, collected_at, seen_at, updated_at, detail)
+                   VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)""", ins)
         if upd:
             db.executemany(
-                "UPDATE items SET url=?, title=?, author=?, thumb=?, published_text=?, published_at=?, via=?, seen_at=?, updated_at=?, detail=? WHERE id=?", upd)
+                "UPDATE items SET url=?, title=?, author=?, thumb=?, published_text=?, published_at=?, seen_at=?, updated_at=?, detail=? WHERE id=?", upd)
         if via:
             linked = [it["id"] for it in its if db.execute("INSERT OR IGNORE INTO item_via(item_id, via) VALUES (?, ?)", (it["id"], via)).rowcount]
             # 이미 있던 글에 다른 계정이 새로 이어졌으면(인스타 공동 게시물 등) 목록 버전(updated_at)을 올려,
@@ -580,9 +580,8 @@ def prune_items():
         db.execute("DELETE FROM coverage WHERE at < ?", (now_ms() - COVER_KEEP_MS,))
         db.execute("DELETE FROM page_log WHERE at < ?", (now_ms() - COVER_KEEP_MS,))
         # 만료된 로그인 세션·지난 로그인 시도 횟수(로그인할 때도 만료를 확인하므로 보안과는 상관없는 정리)
-        now_s = int(time.time())
-        db.execute("DELETE FROM sessions WHERE expires_at < ?", (now_s,))
-        db.execute("DELETE FROM rate_limits WHERE reset_at < ?", (now_s,))
+        db.execute("DELETE FROM sessions WHERE expires_at < ?", (now_ms(),))
+        db.execute("DELETE FROM rate_limits WHERE reset_at < ?", (now_ms(),))
 
 
 # ---------- 서버 전체 상태(테스트 계정 로그인 상태) ----------

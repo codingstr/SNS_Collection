@@ -26,7 +26,7 @@ from db import delete_user, get_db
 router = APIRouter()
 log = logging.getLogger("auth")
 
-SESSION_TTL = 30 * 86400          # 세션 30일
+SESSION_TTL = 30 * 86400          # 세션 30일(초). DB의 시각은 밀리초로 저장합니다
 ID_RE = re.compile(r"^[a-z0-9_.-]{3,30}$")
 # (최대 횟수, 기간 초)
 RL_LOGIN_ID = (10, 15 * 60)       # 로그인 실패: IP+아이디
@@ -37,6 +37,10 @@ LOGIN_COLLECT_COOLDOWN = 10 * 60  # 저장된 로그인으로 다시 들어왔�
 
 
 # ---------- 도구 ----------
+def now_ms() -> int:
+    return int(time.time() * 1000)
+
+
 def sha(s: str) -> str:
     return hashlib.sha256(s.encode()).hexdigest()
 
@@ -54,7 +58,7 @@ def new_session(db, uid: str, sv: int) -> str:
     s = secrets.token_hex(32)
     db.execute(
         "INSERT INTO sessions(hash, user_id, sv, expires_at) VALUES (?, ?, ?, ?)",
-        (sha(s), uid, sv, int(time.time()) + SESSION_TTL),
+        (sha(s), uid, sv, now_ms() + SESSION_TTL * 1000),
     )
     return s
 
@@ -70,24 +74,24 @@ def user_by_session(db, sess):
     return db.execute(
         """SELECT u.* FROM sessions s JOIN users u ON u.id = s.user_id
            WHERE s.hash = ? AND s.expires_at > ? AND s.sv = u.sv""",
-        (sha(sess), int(time.time())),
+        (sha(sess), now_ms()),
     ).fetchone()
 
 
 def rl_blocked(db, key: str, limit) -> bool:
     row = db.execute("SELECT count, reset_at FROM rate_limits WHERE key = ?", (sha(key),)).fetchone()
-    return bool(row and row["reset_at"] > time.time() and row["count"] >= limit[0])
+    return bool(row and row["reset_at"] > now_ms() and row["count"] >= limit[0])
 
 
 def rl_bump(db, key: str, limit):
-    """횟수 하나 올리기. 기간이 지났으면 1부터 다시 셉니다(기간은 처음 센 때부터)."""
-    now = int(time.time())
+    """횟수 하나 올리기. 기간이 지났으면 1부터 다시 셉니다(기간은 처음 센 때부터). limit: (최대 횟수, 기간 초)"""
+    now = now_ms()
     db.execute(
         """INSERT INTO rate_limits(key, count, reset_at) VALUES (?, 1, ?)
            ON CONFLICT(key) DO UPDATE SET
              count = CASE WHEN reset_at <= ? THEN 1 ELSE count + 1 END,
              reset_at = CASE WHEN reset_at <= ? THEN excluded.reset_at ELSE reset_at END""",
-        (sha(key), now + limit[1], now, now),
+        (sha(key), now + limit[1] * 1000, now, now),
     )
 
 
@@ -121,8 +125,8 @@ def handle(db, act: str, body: dict, ip: str):
             salt = secrets.token_hex(16)
             try:
                 db.execute(
-                    "INSERT INTO users(id, salt, hash, token, sv, created_at) VALUES (?, ?, ?, '', 0, ?)",
-                    (uid, salt, hash_pw(pw, salt), int(time.time())),
+                    "INSERT INTO users(id, salt, hash, sv, created_at) VALUES (?, ?, ?, 0, ?)",
+                    (uid, salt, hash_pw(pw, salt), now_ms()),
                 )
             except sqlite3.IntegrityError:
                 return fail(409, "이미 사용 중인 아이디입니다.")

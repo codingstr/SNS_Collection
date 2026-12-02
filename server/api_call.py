@@ -176,8 +176,8 @@ def handle(db, uid: str, op: str, p: dict):
         ids = [x for x in (p.get("ids") or []) if isinstance(x, str) and len(x) <= 200][:60] if isinstance(p.get("ids"), list) else []
         if not ids:
             return {}
-        rows = db.execute(f"SELECT id, data FROM avatars WHERE id IN ({','.join('?' * len(ids))})", ids).fetchall()
-        return {r["id"]: r["data"] for r in rows}
+        rows = db.execute(f"SELECT id, mime, data FROM avatars WHERE id IN ({','.join('?' * len(ids))})", ids).fetchall()
+        return {r["id"]: f"data:{r['mime']};base64," + base64.b64encode(r["data"]).decode() for r in rows}   # 화면은 데이터 주소로 씀
 
     raise OpError("알 수 없는 요청입니다.")
 
@@ -223,6 +223,20 @@ def save_avatars(platform: str, results: list, pics: list):
             del _pics[min(_pics, key=lambda k: _pics[k][1])]
 
 
+DATA_URL = re.compile(r"^data:([\w/+.-]+)(?:;[^,;]*)*;base64,(.+)$", re.S)
+
+
+def split_data_url(s: str):
+    """데이터 주소 → (mime, 이미지 바이트). 읽을 수 없으면 None(avatars 표는 mime·BLOB로 저장)."""
+    m = DATA_URL.match(s or "")
+    if not m:
+        return None
+    try:
+        return m.group(1), base64.b64decode(m.group(2))
+    except ValueError:
+        return None
+
+
 def keep_avatars(db, tracked: list):
     """추적 목록에 든 계정 중 방금 검색해서 받아 둔 사진이 있으면 DB에 넣습니다."""
     now = time.time()
@@ -232,10 +246,11 @@ def keep_avatars(db, tracked: list):
             keys = {t["id"].lower()} | ({f"youtube:{t['channelId'].lower()}"} if t.get("channelId") else set())
             for k in keys:
                 hit = _pics.pop(k, None)
-                if hit and now - hit[1] <= PIC_KEEP_S:
-                    rows.append((k, hit[0], int(now * 1000)))
+                pic = split_data_url(hit[0]) if hit and now - hit[1] <= PIC_KEEP_S else None
+                if pic:
+                    rows.append((k, pic[0], pic[1], int(now * 1000)))
     if rows:
-        db.executemany("INSERT OR REPLACE INTO avatars(id, data, at) VALUES (?, ?, ?)", rows)
+        db.executemany("INSERT OR REPLACE INTO avatars(id, mime, data, at) VALUES (?, ?, ?, ?)", rows)
 
 
 def handle_collector(uid: str, op: str, p: dict):

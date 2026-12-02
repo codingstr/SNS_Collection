@@ -129,6 +129,7 @@ function cmGo(v, open, push = true) {
   else cmLoad();
   cmSyncHash(push);
   $("communityPanel").scrollTop = 0; window.scrollTo(0, 0);
+  cmRefreshBadges();
 }
 function cmOpenGroup(g) { cmGo(cmGrpView(g)); }
 // 글 하나로 바로(알림·관리 탭·공유 주소). cid가 있으면 그 댓글을 찾아 보여 줍니다.
@@ -156,11 +157,19 @@ function cmBtn(r) {
 }
 
 /* ---------- 표시(위쪽 버튼의 알림 수·새 글 점, 관리 버튼의 신고 수) ---------- */
-// store.js가 30초마다 상태를 읽을 때 서버가 같이 보내 줍니다(d.cm).
+// store.js가 30초마다 상태를 읽을 때 서버가 같이 보내 줍니다(d.cm). 커뮤니티 안에서 화면을 옮길 때도 따로 받아 옵니다(cmRefreshBadges).
 function cmBadges(b) {
   if (!b) return;
   cmBadge = { notif: Number(b.notif) || 0, newPosts: !!b.newPosts, reports: Number(b.reports) || 0 };
   cmPaintBadges();
+}
+// 커뮤니티 안에서 화면을 옮길 때마다(목록·그룹·글 열기·닫기·뒤로 가기) 알림 수를 다시 받아 옵니다. 너무 잦지 않게 2초에 한 번까지
+let cmBadgeAt = 0;
+function cmRefreshBadges() {
+  const now = Date.now();
+  if (now - cmBadgeAt < 2000) return;
+  cmBadgeAt = now;
+  cmCall("badges", {}).then(cmBadges).catch(() => {});   // 실패해도 30초 주기 값은 그대로
 }
 function cmPaintBadges() {
   const nc = $("navCommunity"), na = $("navAdmin"), n = cmBadge.notif;
@@ -286,6 +295,7 @@ function cmOpenInList(id, push) {
   cmSyncHash(push);
   cmRender();
   if (!cmCmts[id]) cmLoadCmts(id);
+  cmRefreshBadges();
 }
 // 글 화면의 글이 없어졌을 때(지움·스크랩만 보기에서 뺌·없는 글) 글 목록으로: 목록에서 열었으면 주소 기록도 한 칸 뒤로
 // (안 그러면 기록에 같은 글 목록이 두 번 남아 뒤로 가기를 두 번 눌러야 함). 다시 그리기·불러오기는 부른 쪽에서
@@ -301,6 +311,7 @@ function cmCloseOpen() {
   cmSyncHash(false);
   cmRender();
   requestAnimationFrame(() => { $("cmList").scrollTop = cmListScroll; });
+  cmRefreshBadges();
 }
 function cmRender(loading) {
   const v = cmView, list = v.t === "list";
@@ -749,7 +760,8 @@ function cmLightbox(srcs, start, title) {
 
 /* ---------- 댓글 ---------- */
 // 댓글 입력 칸(글 아래 새 댓글, 또는 댓글 아래 답글). 쓰던 내용은 다시 그려도 남깁니다(cmDraft).
-function cmCmtForm(p, parent, to) {
+// parent: 답글이 들어갈 맨 위 댓글, at: 실제로 '답글'을 누른 댓글(답글에 단 답글이면 그 답글 → 서버가 그 작성자에게도 알림), to: 그 작성자
+function cmCmtForm(p, parent, to, at) {
   const key = p.id + ":" + (parent || 0);
   const inp = el("input", { type: "text", maxlength: "500", placeholder: parent ? (to ? "@" + to + " 에게 답글" : "답글 달기") : "댓글 달기", "aria-label": parent ? "답글" : "댓글", autocomplete: "off" });
   inp.value = cmDraft[key] || "";
@@ -768,7 +780,7 @@ function cmCmtForm(p, parent, to) {
     if (!t || ok.disabled) return;
     ok.disabled = true;
     try {
-      cmCmts[p.id] = await cmCall("comment", { id: p.id, body: (to ? "@" + to + " " : "") + t, parent: parent || null });
+      cmCmts[p.id] = await cmCall("comment", { id: p.id, body: (to ? "@" + to + " " : "") + t, parent: at || parent || null });
       delete cmDraft[key]; cmReply = null;
       toast(parent ? "답글을 달았습니다." : "댓글을 달았습니다.");
       p.comments = cmCmts[p.id].filter((c) => !c.deleted).length; cmPatch(p.id, { comments: p.comments });
@@ -777,22 +789,25 @@ function cmCmtForm(p, parent, to) {
   });
   return f;
 }
+// 답글에 단 답글 앞의 태그("@아이디 "). 수정할 때는 고칠 수 없게 따로 보여 주고 저장할 때 다시 붙입니다(서버도 지켜 줌)
+const CM_TAG_RE = /^@[a-z0-9_.-]{3,30} /;
 // 댓글 수정 칸(그 댓글 자리에)
 function cmCmtEditForm(p, c) {
-  const inp = el("input", { type: "text", maxlength: "500", "aria-label": "댓글 수정", autocomplete: "off" });
-  inp.value = c.body;
+  const tag = c.parent ? (c.body.match(CM_TAG_RE) || [""])[0] : "", text0 = c.body.slice(tag.length);
+  const inp = el("input", { type: "text", maxlength: String(500 - tag.length), "aria-label": tag ? tag.trim() + " 에게 단 답글 수정" : "댓글 수정", autocomplete: "off" });
+  inp.value = text0;
   const ok = el("button", { type: "submit", text: "저장" });
   const no = el("button", { type: "button", class: "cm-x", text: "취소" });
   no.addEventListener("click", () => { cmEditCmt = 0; cmRender(); });
   inp.addEventListener("keydown", (e) => { if (e.key === "Escape") { e.stopPropagation(); no.click(); } });
-  const f = el("form", { class: "cm-cform edit", "data-cid": String(c.id) }, [inp, ok, no]);
+  const f = el("form", { class: "cm-cform edit", "data-cid": String(c.id) }, [...(tag ? [el("span", { class: "cm-to", text: tag.trim(), title: "답글을 받은 사람(바꿀 수 없음)" })] : []), inp, ok, no]);
   f.addEventListener("submit", async (e) => {
     e.preventDefault();
     const t = inp.value.trim();
     if (!t || ok.disabled) return;
-    if (t === c.body) { cmEditCmt = 0; cmRender(); return; }
+    if (t === text0) { cmEditCmt = 0; cmRender(); return; }
     ok.disabled = true;
-    try { cmCmts[p.id] = await cmCall("editComment", { id: c.id, body: t }); cmEditCmt = 0; toast("댓글을 수정했습니다."); cmRender(); }
+    try { cmCmts[p.id] = await cmCall("editComment", { id: c.id, body: tag + t }); cmEditCmt = 0; toast("댓글을 수정했습니다."); cmRender(); }
     catch (er) { ok.disabled = false; showErr(er); }
   });
   setTimeout(() => { inp.focus(); inp.setSelectionRange(inp.value.length, inp.value.length); }, 0);
@@ -809,7 +824,7 @@ function cmCommentsEl(p) {
     if (c.deleted) { row.appendChild(el("span", { class: "cm-cbody", text: "지운 댓글입니다." })); return row; }
     row.append(el("b", { text: c.author }), el("span", { class: "cm-cbody", text: c.body }), el("em", { title: cmDate(c.at) + (c.editedAt ? " · 수정 " + cmDate(c.editedAt) : ""), text: cmAgo(c.at) + (c.editedAt ? " · 수정됨" : "") }));
     const rb = el("button", { type: "button", class: "cm-rbtn", text: "답글" });
-    rb.addEventListener("click", () => { cmReply = { post: p.id, parent: c.parent || c.id, to: c.parent ? c.author : "" }; cmEditCmt = 0; cmRender(); });
+    rb.addEventListener("click", () => { cmReply = { post: p.id, parent: c.parent || c.id, to: c.parent ? c.author : "", at: c.id }; cmEditCmt = 0; cmRender(); });
     row.appendChild(rb);
     if (c.canEdit) {
       const eb = el("button", { type: "button", class: "cm-rbtn", text: "수정" });
@@ -843,7 +858,7 @@ function cmCommentsEl(p) {
     const replying = cmReply && cmReply.post === p.id && cmReply.parent === c.id;
     if (reps.length || replying) {
       const rl = el("div", { class: "cm-replies" }, reps.map(line));
-      if (replying) rl.appendChild(cmCmtForm(p, c.id, cmReply.to));
+      if (replying) rl.appendChild(cmCmtForm(p, c.id, cmReply.to, cmReply.at));
       box.appendChild(rl);
     }
     wrap.appendChild(box);
@@ -866,6 +881,7 @@ async function cmToggleNotif() {
   try { res = await cmCall("notifs", {}); } catch (e) { box.textContent = ""; box.appendChild(el("p", { class: "cm-empty sm", text: e.message })); return; }
   if (box.hidden) return;
   box.textContent = "";
+  if (typeof res.unread === "number" && res.unread !== cmBadge.notif) { cmBadge.notif = res.unread; cmPaintBadges(); }   // 알림 창을 열면 숫자도 맞춤
   const top = res.items.length ? res.items[0].id : 0;
   const head = el("div", { class: "cm-nhead" }, [el("b", { text: "알림" }), el("span", { class: "hint", text: "내 글의 댓글 · 내 댓글의 답글" })]);
   if (res.unread && top) {

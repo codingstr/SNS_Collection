@@ -93,12 +93,12 @@ def users(db):
     rows = db.execute("""SELECT u.id, u.is_admin, u.must_change, u.created_at, s.tracked, s.groups, s.status,
                                 (SELECT COUNT(*) FROM sessions x WHERE x.user_id = u.id AND x.expires_at > ? AND x.sv = u.sv) AS logins
                          FROM users u LEFT JOIN user_state s ON s.user_id = u.id WHERE u.id != ? ORDER BY u.is_admin DESC, u.id""",
-                      (int(time.time()), GHOST_ID)).fetchall()
+                      (now_ms(), GHOST_ID)).fetchall()
     out = []
     for r in rows:
         tracked = json.loads(r["tracked"] or "[]")
         st = json.loads(r["status"] or "{}")
-        out.append({"id": r["id"], "admin": bool(r["is_admin"]), "mustChange": bool(r["must_change"]), "createdAt": r["created_at"] * 1000,
+        out.append({"id": r["id"], "admin": bool(r["is_admin"]), "mustChange": bool(r["must_change"]), "createdAt": r["created_at"],
                     "accounts": sum(1 for t in tracked if t.get("id") not in NOTICE_IDS),
                     "hidden": sum(1 for t in tracked if t.get("hidden") is True and t.get("id") not in NOTICE_IDS),
                     "groups": sum(1 for g in json.loads(r["groups"] or "[]") if g.get("id") != NOTICE_GID), "logins": r["logins"],
@@ -117,8 +117,8 @@ def user_detail(db, uid: str):
                                 WHERE v.via IN ({marks}) AND MAX(i.collected_at, i.seen_at) > ? GROUP BY v.via""", (*vias, st["clearedBefore"])):
             counts[r["via"]] = {"n": r["n"], "last": r["last"] or ""}
     seen = db.execute("SELECT COUNT(*) FROM seen WHERE user_id = ?", (uid,)).fetchone()[0]
-    logins = db.execute("SELECT COUNT(*) FROM sessions WHERE user_id = ? AND expires_at > ? AND sv = ?", (uid, int(time.time()), u["sv"])).fetchone()[0]
-    return {"id": u["id"], "admin": bool(u["is_admin"]), "mustChange": bool(u["must_change"]), "createdAt": u["created_at"] * 1000,
+    logins = db.execute("SELECT COUNT(*) FROM sessions WHERE user_id = ? AND expires_at > ? AND sv = ?", (uid, now_ms(), u["sv"])).fetchone()[0]
+    return {"id": u["id"], "admin": bool(u["is_admin"]), "mustChange": bool(u["must_change"]), "createdAt": u["created_at"],
             "logins": logins, "seen": seen, **st, "counts": counts}
 
 

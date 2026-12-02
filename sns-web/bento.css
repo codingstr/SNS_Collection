@@ -2555,3 +2555,5 @@ html[data-design="bento"] #trackPanel #mgBar .mg-selinfo b{line-height:1.5}
 }
 /* v498: 그룹 없는 계정 카드(그룹 카드들 맨 뒤). 사진 자리는 점선 동그라미(어느 그룹에도 안 든 계정 모음) */
 html[data-design="bento"] #trackPanel .mg-soloface{background:transparent;border:1.5px dashed color-mix(in srgb,var(--muted) 70%,transparent);box-shadow:none;color:var(--muted);font-weight:700}
+/* v504: 답글 수정 칸 앞의 받는 사람 태그(@아이디). 고칠 수 없는 이름표 */
+html[data-design="bento"] #communityPanel .cm-cform .cm-to{flex:none;align-self:center;padding:0 4px 0 6px;font-size:13px;font-weight:700;color:var(--accent);white-space:nowrap}

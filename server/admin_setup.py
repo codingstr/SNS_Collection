@@ -64,8 +64,8 @@ def main(argv):
         if user is None:
             pw = pw or ask_pw()
             salt = secrets.token_hex(16)
-            db.execute("INSERT INTO users(id, salt, hash, token, sv, created_at, is_admin) VALUES (?, ?, ?, '', 0, ?, 1)",
-                       (uid, salt, hash_pw(pw, salt), int(time.time())))
+            db.execute("INSERT INTO users(id, salt, hash, sv, created_at, is_admin) VALUES (?, ?, ?, 0, ?, 1)",
+                       (uid, salt, hash_pw(pw, salt), int(time.time() * 1000)))
             print(f"{uid}: 관리자 계정을 새로 만들었습니다.")
         else:
             db.execute("UPDATE users SET is_admin = 1 WHERE id = ?", (uid,))
