@@ -358,12 +358,12 @@ renderAll();
   // 바깥을 누르면 닫습니다(결과 상자에서 연 글 보기 창·대화 상자·알림 안을 누를 때는 그대로)
   document.addEventListener("click", (e) => {
     if (box.hidden) return;
-    if (!e.composedPath().some((n) => n.classList && (n.classList.contains("sbox") || n.classList.contains("modal-back") || n.id === "viewer" || n.id === "toasts" || n.id === "picMenu"))) close();
+    if (!e.composedPath().some((n) => n.classList && (n.classList.contains("sbox") || n.classList.contains("modal-back") || n.id === "viewer" || n.id === "toasts"))) close();
   });
   // Esc: 닫을 것(글 보기 창·대화 상자·메뉴 등)이 열려 있으면 그것부터 닫고, 그다음 결과 상자를 닫고, 한 번 더 누르면 검색어를 지웁니다.
   // 검색창에 커서가 있으면 지운 뒤 검색창에서 나옵니다. 다른 입력칸(그룹 이름 등)에서 누른 Esc는 건드리지 않습니다.
   // 이 처리는 다른 Esc 처리보다 먼저 돌아야 열린 것을 정확히 봅니다(capture).
-  const OPEN = ".modal-back:not([hidden]), .modemenu, #picMenu, #sMenu:not([hidden]), #tour:not([hidden]), .gsuggest:not([hidden]), .cm-lb";
+  const OPEN = ".modal-back:not([hidden]), .modemenu, #sMenu:not([hidden]), #tour:not([hidden]), .gsuggest:not([hidden]), .cm-lb";
   document.addEventListener("keydown", (e) => {
     if (e.key !== "Escape" || e.isComposing) return;
     const a = document.activeElement, inQ = a === q;

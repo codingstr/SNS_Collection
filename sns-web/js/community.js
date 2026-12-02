@@ -412,7 +412,7 @@ function cmRenderList() {
   $("cmScrap").querySelector(".n").textContent = cmSum && sum.scraps ? String(sum.scraps > 99 ? "99+" : sum.scraps) : "";
   $("cmScrap").setAttribute("aria-label", "스크랩" + (cmSum ? " " + (sum.scraps || 0) + "개" : ""));
   shown.forEach((g) => {
-    const chosen = g.accs.find((t) => t.platform === picPick[g.key]) || g.accs.find((t) => picMap[t.id]) || g.accs[0];
+    const chosen = facePick(g.accs);
     const face = el("span", { class: "cm-cface" }, [picFace(chosen, g.name.replace(/^@/, ""), "pface")]);
     const plats = el("span", { class: "cm-cplats" }, platOrder([...new Set(g.accs.map((t) => t.platform))]).map((p) => pIcon(p)));
     const s = sum.groups[g.key];

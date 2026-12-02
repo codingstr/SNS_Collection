@@ -1,16 +1,17 @@
 /* ---------- 추적 계정 관리 화면 ----------
-   위: 그룹마다 카드 하나(공지 그룹이 맨 위). 그룹 이름을 누르면 그 그룹의 계정이 한꺼번에 골라지고(다시 누르면 풀림),
-       계정 줄은 한 줄로 접혀 있고 오른쪽 버튼(+N)으로 펼칩니다. 한 계정이 여러 그룹에 들 수 있습니다(list.js의 그룹).
-   아래: '전체 계정' — 그룹과 관계없이 모든 계정(많으면 스크롤). 왼쪽 동그라미는 모두 고르기, 나머지 머리줄은 펼치기/접기.
-         마우스를 올리면 든 그룹을 말풍선으로 보여 줍니다. 계정마다 ☆로 그 계정 하나만 즐겨찾기(그룹 즐겨찾기와 따로).
-   위쪽 머리줄: 사용 방법 · 모두 펼치기/접기(접힌 계정 줄이 있는 그룹을 한꺼번에).
-   숨김은 같은 계정이라도 그룹마다 따로입니다. 그래서 고르기도 '어디서 골랐는지'를 함께 기억합니다(selKeys: "그룹ID|계정ID").
-     - 그룹 카드에서 고른 계정: 숨기기·그룹에서 빼기가 그 그룹에만 적용
-     - 전체 계정에서 고른 계정("*|계정ID"): 숨기기·그룹에서 빼기가 그 계정이 든 모든 곳에 적용
-     - 가져올 기간·그룹에 넣기·제거는 계정 단위(어디서 골랐든 같음)
-   맨 아래 막대에서 고른 계정에: 가져올 기간 · 그룹에 넣기(넣어 둔 다른 그룹은 그대로)/그룹에서 빼기 · 숨기기/보이기 · 제거.
-   그룹 카드 오른쪽: ☆ 즐겨찾기, ✎ 이름 바꾸기, 눈 버튼 숨기기/보이기(그 그룹만), 그룹 삭제(계정은 남음).
-   그룹 안 계정 옆: 눈 버튼(그 그룹에서만 숨기기, 유튜브는 종류별 숨김 창), ×(그 그룹에서 빼기).
+   위에서부터: 머리줄(사용 방법 · 모두 펼치기/접기) → 고른 계정 막대 → '전체 계정' → 그룹 카드들.
+   그룹 카드: 그룹마다 하나(공지 그룹이 맨 앞), 맨 뒤에 '그룹 없는 계정' 카드(어느 그룹에도 들지 않은 계정).
+       그룹 이름을 누르면 그 카드의 계정이 한꺼번에 골라지고(다시 누르면 풀림), 계정 줄은 한 줄로 접혀 있고 오른쪽 버튼(+N)으로 펼칩니다.
+       한 계정이 여러 그룹에 들 수 있습니다(list.js의 그룹).
+   '전체 계정': 그룹과 관계없이 모든 계정(많으면 스크롤). 왼쪽 동그라미는 모두 고르기, 나머지 머리줄은 펼치기/접기.
+       마우스를 올리면 든 그룹을 말풍선으로 보여 줍니다. 계정마다 ☆로 그 계정 하나만 즐겨찾기(그룹 즐겨찾기와 따로).
+   고르기는 계정 단위입니다(selKeys = 계정 ID). 어디서 고르든 그 계정이 보이는 모든 곳에 함께 표시됩니다.
+   고른 계정 막대(머리줄 아래, 좁은 화면은 맨 아래): 가져올 기간 · 그룹에 넣기(넣어 둔 다른 그룹은 그대로) ·
+       모든 그룹에서 빼기 · 숨기기/보이기(든 모든 그룹에서, 그룹이 없으면 그 계정) · 제거(추적 목록에서).
+   숨김은 같은 계정이라도 그룹마다 따로라, 한 그룹에서만 숨기거나 빼는 것은 그룹 카드의 버튼으로 합니다:
+       그룹 카드 오른쪽: ☆ 즐겨찾기, ✎ 이름 바꾸기, 눈 버튼 숨기기/보이기(그 그룹만), 그룹 삭제(계정은 남음).
+       그룹 안 계정 옆: 눈 버튼(그 그룹에서만 숨기기, 유튜브는 종류별 숨김 창), ×(그 그룹에서 빼기).
+       그룹 없는 계정 카드: 눈 버튼(카드의 계정 모두), 계정 옆 눈·☆·×(추적 목록에서 제거).
    공지 그룹: 지울 수 없고 이름·계정을 바꿀 수 없음. 눈 버튼은 보기 방식(완전 숨김·새 공지가 있을 때만·상시)과 맨 위 표시를 정하는 창을 엽니다.
    (사람(그룹) 계산은 list.js의 peopleMap) */
 
@@ -42,29 +43,23 @@ function needPick() {
   toast("먼저 계정을 고르세요. 계정이나 그룹 이름을 누르면 골라집니다.", "error");
 }
 
-/* ----- 고르기: "그룹ID|계정ID"(그룹 카드에서) / "*|계정ID"(전체 계정에서) ----- */
-const ALL_SCOPE = "*";
-const selKey = (scope, id) => scope + "|" + id;
-const splitKey = (k) => { const i = k.indexOf("|"); return [k.slice(0, i), k.slice(i + 1)]; };
-const selAccIds = () => [...new Set(selKeys.map((k) => splitKey(k)[1]))];
-// 주어진 키들이 모두 골라져 있으면 모두 풀고, 아니면 모두 고릅니다(그룹 이름 누르기 · 계정 하나 누르기)
-function toggleKeys(keys) {
-  const allOn = keys.length > 0 && keys.every((k) => selKeys.includes(k));
-  selKeys = allOn ? selKeys.filter((k) => !keys.includes(k)) : selKeys.concat(keys.filter((k) => !selKeys.includes(k)));
+/* ----- 고르기: 계정 단위(selKeys = 계정 ID). 어디서 고르든 그 계정이 보이는 모든 곳(그룹 카드·그룹 없는 계정·전체 계정)에 함께 표시 ----- */
+const ALL_SCOPE = "*";   // 계정 줄의 자리: 그룹 ID(그 그룹 카드) / SOLO_SCOPE(그룹 없는 계정 카드) / ALL_SCOPE(전체 계정)
+const SOLO_SCOPE = "";
+const SOLO_CARD = "_solo";   // 그룹 없는 계정 카드의 펼치기 키(mgOpen)
+const isSel = (id) => selKeys.includes(id);
+// 주어진 계정들이 모두 골라져 있으면 모두 풀고, 아니면 모두 고릅니다(그룹 이름 누르기 · 계정 하나 누르기 · 전체 계정 동그라미)
+function toggleIds(ids) {
+  if (ids.length && ids.every(isSel)) selKeys = selKeys.filter((id) => !ids.includes(id));
+  else selKeys = selKeys.concat(ids.filter((id) => !isSel(id)));
   renderTracked();
 }
-// 고른 키가 가리키는 '숨김을 정하는 자리'들: [{gid, id}] (gid ""는 그룹 없는 계정의 solo). 전체 계정에서 고른 계정은 든 모든 곳
+// 고른 계정의 '숨김을 정하는 자리'들: [{gid, id}] — 그 계정이 든 모든 그룹(그룹이 없으면 계정의 solo, gid "")
 function selSpots() {
-  const out = [], seenSpot = new Set();
-  const add = (gid, id) => { const k = gid + "|" + id; if (!seenSpot.has(k)) { seenSpot.add(k); out.push({ gid, id }); } };
-  selKeys.forEach((k) => {
-    const [scope, id] = splitKey(k);
-    if (NOTICE_IDS.has(id)) return;   // 공지 계정은 공지 그룹의 숨김 설정 창으로만 바꿉니다
-    if (scope !== ALL_SCOPE) { add(scope, id); return; }
-    const gs = grpsOf({ id });
-    if (gs.length) gs.forEach((g) => add(g.id, id)); else add("", id);
+  return selKeys.filter((id) => !NOTICE_IDS.has(id)).flatMap((id) => {   // 공지 계정은 공지 그룹의 숨김 설정 창으로만
+    const gs = grpsOf({ id }).filter((g) => g.id !== NOTICE_GID);
+    return gs.length ? gs.map((g) => ({ gid: g.id, id })) : [{ gid: SOLO_SCOPE, id }];
   });
-  return out;
 }
 
 /* ----- 바꾸기: 그룹·계정 목록을 새 배열로 바꾸고 저장합니다(실패하면 되돌림) ----- */
@@ -153,9 +148,10 @@ function spotsFor(t, scope) {
   const gs = grpsOf(t).filter((g) => g.id !== NOTICE_GID);
   return gs.length ? gs.map((g) => ({ gid: g.id, id: t.id })) : [{ gid: "", id: t.id }];
 }
-// 계정 하나. scope: 그룹 카드 안이면 그 그룹 ID(옆에 눈·'그룹에서 빼기'), ALL_SCOPE면 아래 '전체 계정' 목록(옆에 눈·☆(계정 하나 즐겨찾기)·'추적 목록에서 제거')
+// 계정 하나. scope: 그룹 카드 안이면 그 그룹 ID(옆에 눈·'그룹에서 빼기'),
+// SOLO_SCOPE면 그룹 없는 계정 카드, ALL_SCOPE면 '전체 계정' 목록(둘 다 옆에 눈·☆(계정 하나 즐겨찾기)·'추적 목록에서 제거')
 function accChip(t, scope) {
-  const all = scope === ALL_SCOPE, key = selKey(scope, t.id), on = selKeys.includes(key), notice = isNotice(t);
+  const all = scope === ALL_SCOPE, key = scope + "|" + t.id, on = isSel(t.id), notice = isNotice(t);
   const st = notice ? (noticeConf().mode === "off" ? "hidden" : "shown") : all ? allState(t) : spotState(scope, t);
   const off = st === "hidden", g = all ? null : grpOf(scope);
   // 공지 계정은 고를 수 없습니다(누를 수 없는 이름표. 바꾸는 것은 공지 그룹의 숨김 설정 창으로만)
@@ -164,12 +160,12 @@ function accChip(t, scope) {
     "aria-label": PLATFORM[t.platform] + " " + accName(t) + (notice ? "" : ", 가져올 기간 " + daysText(t.days)) + (off ? ", 숨김" : st === "part" ? ", 일부 숨김" : ""),
   }, [el("span", { class: "mg-pi" }, [pIcon(t.platform)]), el("span", { class: "mg-an", text: accName(t) }), ...(notice ? [] : [el("span", { class: "mg-ad", text: daysText(t.days) })])]);   // 공지 계정의 기간(1개월 고정)은 보이지 않음
   b.dataset.k = "a:" + key;
-  if (!notice) b.addEventListener("click", () => toggleKeys([key]));
+  if (!notice) b.addEventListener("click", () => toggleIds([t.id]));
   const name = accName(t), tools = [];
   if (!notice) {   // 공지 계정은 공지 그룹의 숨김 설정 창으로만 바꿉니다
     tools.push(eyeBtn(t, scope));
     if (g) tools.push(iconBtn("out", name + " 계정을 ‘" + g.name + "’ 그룹에서 빼기", "x:" + key, () => removeFromGroup(t, g.id)));
-    else if (all) {
+    else {
       // 계정 하나 즐겨찾기: 그룹에 든 계정도 그룹 즐겨찾기와 따로(즐겨찾기 화면에 그 계정 하나짜리 줄로, list.js의 favAccPeople)
       tools.push(favBtn(personKey(t), name));
       tools.push(iconBtn("out", name + " 계정을 추적 목록에서 제거", "d:" + t.id, () => askRemoveOne(t)));
@@ -268,17 +264,14 @@ function removeFromGroup(t, gid) {
   if (isNotice(t) || gid === NOTICE_GID) return;
   const g = grpOf(gid);
   if (!g) return;
-  selKeys = selKeys.filter((k) => k !== selKey(gid, t.id));
   commit(groupList.map((x) => (x.id === gid ? { ...x, members: x.members.filter((m) => m.id !== t.id) } : x)), null, accName(t) + " 계정을 ‘" + g.name + "’ 그룹에서 뺐습니다.");
 }
-// 즐겨찾기·위쪽 그룹 줄에서 고른 것·사진 고른 것 등 그룹 ID로 기억해 둔 것을 지웁니다(그룹이 없어질 때)
+// 즐겨찾기·위쪽 그룹 줄에서 고른 것 등 그룹 ID로 기억해 둔 것을 지웁니다(그룹이 없어질 때)
 function forgetGroup(gid) {
   if (favs.has(gid)) { favs.delete(gid); saveFavs(); }
   storySel.delete(gid);
   if (personFocus === gid) { personFocus = ""; personPlat = ""; }
-  if (picPick[gid]) { delete picPick[gid]; savePics(); }
   mgOpen.delete(gid);
-  selKeys = selKeys.filter((k) => splitKey(k)[0] !== gid);
 }
 // 그룹 삭제: 그룹만 없애고 계정은 그대로(다른 그룹에 든 계정은 그 그룹에, 아니면 그룹 없는 계정으로)
 async function deleteGroup(gid) {
@@ -346,26 +339,43 @@ $("mgFoldAll").addEventListener("click", () => {
 });
 if (window.ResizeObserver) { const ro = new ResizeObserver(() => fitFolds()); const ml = $("mgList"); if (ml) ro.observe(ml); }
 
+// 카드의 계정 줄: 한 줄로 접어 두고, 넘치면 오른쪽 버튼(+N)으로 펼칩니다. key: 펼친 상태를 기억하는 키(그룹 ID / SOLO_CARD)
+function foldRow(key, chips) {
+  const row = el("div", { class: "mg-accs" }, chips);
+  const more = el("button", { type: "button", class: "mg-more", hidden: "" }, [el("span", { text: "" })]);
+  more.insertAdjacentHTML("beforeend", ICONS.fold);
+  more.dataset.k = "o:" + key;
+  const fold = el("div", { class: "mg-fold" + (mgOpen.has(key) ? " open" : "") }, [row, more]);
+  more.addEventListener("click", (e) => { e.stopPropagation(); fold.classList.toggle("open"); if (fold.classList.contains("open")) mgOpen.add(key); else mgOpen.delete(key); fitFolds(); });
+  return fold;
+}
+// 카드 머리의 고르기 버튼(동그라미·사진·이름·설명). 누르면 그 카드의 계정을 모두 고르거나 풂
+function selHead(ids, name, face, meta, key, label) {
+  const nSel = ids.filter(isSel).length, all = ids.length > 0 && nSel === ids.length;
+  const sel = el("button", { type: "button", class: "mg-gsel", "aria-pressed": String(all), "aria-label": label + " " + ids.length + "개 " + (all ? "모두 풀기" : "모두 고르기") }, [
+    el("span", { class: "mg-check" + (all ? " on" : nSel ? " part" : ""), "aria-hidden": "true" }),
+    face,
+    el("span", { class: "mg-gtext" }, [el("span", { class: "mg-gname", text: name }), el("span", { class: "mg-gmeta", text: meta })]),
+  ]);
+  sel.dataset.k = key;
+  sel.addEventListener("click", () => toggleIds(ids));
+  return [sel, nSel];
+}
+
 function groupCard(p) {
   const accs = personAccounts(p, true), gid = p.gid, name = p.group, notice = p.notice;
-  const keys = accs.map((t) => selKey(gid, t.id));
-  const nSel = keys.filter((k) => selKeys.includes(k)).length, all = nSel === keys.length;
-  const days = [...new Set(accs.map((t) => t.days || 0))];
   const nOff = p.hidden ? 0 : accs.filter((t) => spotState(gid, t) === "hidden").length;   // 그룹은 보이는데 그 그룹에서 숨긴 계정 수
   const nc = notice ? noticeConf() : null;
   const meta = notice ? "공지 · " + NOTICE_MODES.find((m) => m[0] === nc.mode)[1] + (nc.top ? " · 맨 위" : "")
-    : (p.hidden ? "숨김 · " : "") + "계정 " + accs.length + (nOff ? " · 숨김 " + nOff : "") + " · " + (days.length === 1 ? daysText(days[0]) : "기간 섞임");
-  // 공지 그룹은 고를 수 없어 동그라미 자리를 비워 두고(다른 카드와 사진·이름 줄을 맞춤), 눌러도 아무 일 없음
-  const sel = el(notice ? "div" : "button", {
-    ...(notice ? {} : { type: "button", "aria-pressed": String(all), "aria-label": "‘" + name + "’ 그룹의 계정 " + accs.length + "개 " + (all ? "모두 풀기" : "모두 고르기") }),
-    class: "mg-gsel" + (notice ? " nosel" : ""),
-  }, [
-    el("span", { class: "mg-check" + (notice ? " none" : all ? " on" : nSel ? " part" : ""), "aria-hidden": "true" }),
-    picFace(accs.find((t) => t.platform === picPick[gid]) || accs.find((t) => picMap[t.id]) || accs[0], name, "pface"),
-    el("span", { class: "mg-gtext" }, [el("span", { class: "mg-gname", text: name }), el("span", { class: "mg-gmeta", text: meta })]),
-  ]);
-  sel.dataset.k = "g:" + gid;
-  if (!notice) sel.addEventListener("click", () => toggleKeys(keys));
+    : (p.hidden ? "숨김 · " : "") + "계정 " + accs.length + (nOff ? " · 숨김 " + nOff : "");   // 가져올 기간은 계정마다라 카드에 요약하지 않음(계정 옆에 표시)
+  const face = picFace(facePick(accs), name, "pface");
+  let sel, nSel = 0;
+  if (notice) {
+    // 공지 그룹은 고를 수 없어 동그라미 자리를 비워 두고(다른 카드와 사진·이름 줄을 맞춤), 눌러도 아무 일 없음
+    sel = el("div", { class: "mg-gsel nosel" }, [el("span", { class: "mg-check none", "aria-hidden": "true" }), face,
+      el("span", { class: "mg-gtext" }, [el("span", { class: "mg-gname", text: name }), el("span", { class: "mg-gmeta", text: meta })])]);
+    sel.dataset.k = "g:" + gid;
+  } else [sel, nSel] = selHead(accs.map((t) => t.id), name, face, meta, "g:" + gid, "‘" + name + "’ 그룹의 계정");
   const head = el("div", { class: "mg-ghead" }, [sel]);
   head.appendChild(favBtn(gid, "‘" + name + "’"));
   if (notice) {
@@ -376,27 +386,35 @@ function groupCard(p) {
     head.appendChild(iconBtn(p.hidden ? "hidden" : nOff ? "part" : "shown", "‘" + name + "’ 그룹 " + (p.hidden ? "다시 보이게 하기" : "숨기기"), "e:" + gid, () => setGroupsHidden([gid], !p.hidden)));
     head.appendChild(iconBtn("ungroup", "‘" + name + "’ 그룹 삭제(계정은 남음)", "u:" + gid, () => deleteGroup(gid)));
   }
-  // 계정 줄: 한 줄로 접어 두고, 넘치면 오른쪽 버튼(+N)으로 펼칩니다
-  const row = el("div", { class: "mg-accs" }, accs.map((t) => accChip(t, gid)));
-  const more = el("button", { type: "button", class: "mg-more", hidden: "" }, [el("span", { text: "" })]);
-  more.insertAdjacentHTML("beforeend", ICONS.fold);
-  more.dataset.k = "o:" + gid;
-  const fold = el("div", { class: "mg-fold" + (mgOpen.has(gid) ? " open" : "") }, [row, more]);
-  more.addEventListener("click", (e) => { e.stopPropagation(); fold.classList.toggle("open"); if (fold.classList.contains("open")) mgOpen.add(gid); else mgOpen.delete(gid); fitFolds(); });
-  return el("section", { class: "mg-group" + (p.hidden ? " off" : "") + (nSel ? " has-sel" : "") + (notice ? " notice" : "") }, [head, fold]);
+  return el("section", { class: "mg-group" + (p.hidden ? " off" : "") + (nSel ? " has-sel" : "") + (notice ? " notice" : "") }, [head, foldRow(gid, accs.map((t) => accChip(t, gid)))]);
+}
+
+// 그룹 없는 계정: 어느 그룹에도 들지 않은 계정을 그룹 카드처럼 한 카드에 모읍니다(그룹 목록 맨 뒤, 없으면 카드도 없음).
+// 이름 바꾸기·즐겨찾기·삭제는 없고, 눈 버튼은 이 카드의 계정을 모두 숨기거나 다시 보이게 합니다.
+const byPlatName = (a, b) => PIC_ORDER.indexOf(a.platform) - PIC_ORDER.indexOf(b.platform) || accName(a).localeCompare(accName(b));
+function soloCard() {
+  const accs = userAccs().filter((t) => !grpsOf(t).length).sort(byPlatName);
+  if (!accs.length) return null;
+  const nOff = accs.filter((t) => spotState(SOLO_SCOPE, t) === "hidden").length, allOff = nOff === accs.length;
+  const meta = "계정 " + accs.length + (nOff ? " · 숨김 " + nOff : "");
+  const [sel, nSel] = selHead(accs.map((t) => t.id), "그룹 없는 계정", el("span", { class: "pface ph mg-soloface", "aria-hidden": "true", text: "·" }), meta, "g:" + SOLO_CARD, "그룹 없는 계정");
+  const head = el("div", { class: "mg-ghead" }, [sel,
+    iconBtn(allOff ? "hidden" : nOff ? "part" : "shown", "그룹 없는 계정 " + (allOff ? "모두 다시 보이게 하기" : "모두 숨기기"), "e:" + SOLO_CARD,
+      () => setSpotsHidden(accs.map((t) => ({ gid: SOLO_SCOPE, id: t.id })), !allOff, "그룹 없는 계정 " + accs.length + "개를 " + (allOff ? "다시 보이게 했습니다." : "숨겼습니다.")))]);
+  return el("section", { class: "mg-group mg-solo" + (allOff ? " off" : "") + (nSel ? " has-sel" : "") }, [head, foldRow(SOLO_CARD, accs.map((t) => accChip(t, SOLO_SCOPE)))]);
 }
 
 // 아래 '전체 계정': 그룹과 관계없이 모든 계정(공지 계정은 빼고: 공지 그룹 카드에서만). 계정이 많으면 이 칸만 스크롤
 function allCard() {
-  const accs = userAccs().sort((a, b) => PIC_ORDER.indexOf(a.platform) - PIC_ORDER.indexOf(b.platform) || accName(a).localeCompare(accName(b)));
-  const keys = accs.map((t) => selKey(ALL_SCOPE, t.id));
-  const nSel = keys.filter((k) => selKeys.includes(k)).length, all = keys.length > 0 && nSel === keys.length;
+  const accs = userAccs().sort(byPlatName);
+  const ids = accs.map((t) => t.id);
+  const nSel = ids.filter(isSel).length, all = ids.length > 0 && nSel === ids.length;
   // 고르기는 왼쪽 동그라미만, 나머지 머리줄(이름·설명·빈 곳)을 누르면 펼치거나 접습니다. 처음에는 접혀 있고, 펼친 상태는 다시 그려도 유지
-  const sel = el("button", { type: "button", class: "mg-allsel", "aria-pressed": String(all), "aria-label": "전체 계정 " + keys.length + "개 " + (all ? "모두 풀기" : "모두 고르기"), title: all ? "모두 풀기" : "모두 고르기" }, [
+  const sel = el("button", { type: "button", class: "mg-allsel", "aria-pressed": String(all), "aria-label": "전체 계정 " + ids.length + "개 " + (all ? "모두 풀기" : "모두 고르기"), title: all ? "모두 풀기" : "모두 고르기" }, [
     el("span", { class: "mg-check" + (all ? " on" : nSel ? " part" : ""), "aria-hidden": "true" }),
   ]);
   sel.dataset.k = "g:*all";
-  sel.addEventListener("click", () => toggleKeys(keys));
+  sel.addEventListener("click", () => toggleIds(ids));
   const fold = el("button", { type: "button", class: "mg-gsel mg-allfold", "aria-expanded": String(mgAllOpen), "aria-label": "전체 계정 " + (mgAllOpen ? "접기" : "펼치기") }, [
     el("span", { class: "mg-gtext" }, [el("span", { class: "mg-gname", text: "전체 계정" }), el("span", { class: "mg-gmeta", text: "계정 " + accs.length + (nSel ? " · " + nSel + "개 선택" : "") + " · 여기서 숨기면 든 모든 그룹에서 숨김" })]),
     el("span", { class: "mg-foldic", "aria-hidden": "true" }),
@@ -409,39 +427,37 @@ function allCard() {
 }
 let mgAllOpen = false;   // 아래 '전체 계정'을 펼쳤는지(처음에는 접힘)
 
-const keyLabel = (k) => { const [scope, id] = splitKey(k), t = trackedOf(id), g = scope !== ALL_SCOPE ? grpOf(scope) : null; return t ? (g ? g.name + ": " : "") + PLATFORM[t.platform] + " " + accName(t) : ""; };
+const keyLabel = (id) => { const t = trackedOf(id); return t ? PLATFORM[t.platform] + " " + accName(t) : ""; };
 function renderSelBar() {
   const info = $("selBar"), n = selKeys.length;
   info.textContent = "";
   $("mgBar").classList.toggle("empty", !n);
-  if (!n) info.appendChild(el("span", { class: "ph", text: "계정이나 그룹 이름을 눌러 고르세요 (여러 개 가능)" }));
-  else {
+  if (n) {   // 아무것도 안 골랐을 때는 비워 둠(이 줄은 CSS가 숨김)
     info.appendChild(el("b", { text: n + "개 선택" }));
     info.appendChild(el("span", { class: "mg-selnames", text: selKeys.map(keyLabel).filter(Boolean).join(", ") }));
   }
   $("selClear").hidden = !n;
-  $("selAll").hidden = !userAccs().length || userAccs().every((t) => selKeys.includes(selKey(ALL_SCOPE, t.id)));
   ["dApply", "selHide", "selRemove", "gClear", "dDays", "gName"].forEach((id) => { $(id).disabled = !n; });
   if (!n) { const sg = $("gName").parentElement.querySelector(".gsuggest"); if (sg) sg.hidden = true; } // 칸이 꺼지면 열려 있던 그룹 이름 추천 목록도 닫음(포커스가 있던 칸을 끄면 blur가 오지 않음)
   $("groupForm").querySelector("button[type=submit]").disabled = !n;
   // 기간 칸: 고른 계정의 기간이 모두 같으면 그 값을 보여 줍니다(다르면 그대로 둠)
   if (n && document.activeElement !== $("dDays")) {
-    const ds = [...new Set(selAccIds().filter((id) => !NOTICE_IDS.has(id)).map((id) => (trackedOf(id) || {}).days || 0))];
+    const ds = [...new Set(selKeys.filter((id) => !NOTICE_IDS.has(id)).map((id) => (trackedOf(id) || {}).days || 0))];
     if (ds.length === 1) $("dDays").value = String(ds[0]);
   }
-  // 숨기기/보이기: 고른 자리(그룹 카드에서 고른 계정은 그 그룹, 전체 계정에서 고른 계정은 든 모든 곳)가 모두 숨김이면 '보이기'
+  // 숨기기/보이기: 고른 계정이 든 모든 자리(그룹이 없으면 그 계정)가 모두 숨김이면 '보이기'
   const spots = selSpots(), allHidden = spots.length > 0 && spots.every((s) => spotFlags(s.gid, s.id).hidden);
   $("selHide").textContent = allHidden ? "다시 보이기" : "숨기기";
-  $("selHide").title = (allHidden ? "다시 보이게 합니다(바로 글을 모읍니다). " : "숨깁니다(홈에 안 나옴). ") + "그룹 카드에서 고른 계정은 그 그룹에서만, 전체 계정에서 고른 계정은 든 모든 그룹에서";
-  $("gClear").title = "그룹 카드에서 고른 계정은 그 그룹에서만, 전체 계정에서 고른 계정은 모든 그룹에서 뺍니다";
+  $("selHide").title = (allHidden ? "다시 보이게 합니다(바로 글을 모읍니다). " : "숨깁니다(홈에 안 나옴). ") + "든 모든 그룹에서. 한 그룹에서만 숨기려면 그룹 카드의 눈 버튼을 쓰세요";
+  $("gClear").title = "고른 계정을 든 모든 그룹에서 뺍니다(추적은 계속). 한 그룹에서만 빼려면 그룹 카드의 계정 옆 ×를 쓰세요";
   // 그룹 이름 칸: 고른 계정이 모두 같은 그룹들에 들어 있으면 그 이름을 흐리게 보여 줌
-  const gs = [...new Set(selAccIds().map((id) => groupsOf({ id }).filter((x) => x !== NOTICE_GROUP).join(", ")))];
+  const gs = [...new Set(selKeys.map((id) => groupsOf({ id }).filter((x) => x !== NOTICE_GROUP).join(", ")))];
   $("gName").placeholder = gs.length === 1 && gs[0] ? "지금: " + gs[0] + " · 넣을 그룹" : "넣을 그룹 이름";
 }
 
 function renderTracked() {
   const live = new Set(tracked.map((t) => t.id));
-  selKeys = selKeys.filter((k) => { const [scope, id] = splitKey(k); return live.has(id) && !NOTICE_IDS.has(id) && (scope === ALL_SCOPE || !!memOf(grpOf(scope), id)); });   // 공지 계정은 고를 수 없음
+  selKeys = selKeys.filter((id) => live.has(id) && !NOTICE_IDS.has(id));   // 공지 계정은 고를 수 없음
   const list = $("mgList"), allBox = $("mgAll");
   if (!list) return;
   // 다시 그려도 보던 위치와 키보드 포커스를 유지합니다(수집 중에는 몇 초마다 다시 그려짐)
@@ -455,6 +471,8 @@ function renderTracked() {
   $("mgCount").textContent = "계정 " + userAccs().length + "/" + MAX_TRACKED + " · 그룹 " + nGroups + (nHidden ? " · 숨김 " + nHidden : "");
   list.textContent = "";
   groups.forEach((p) => list.appendChild(groupCard(p)));
+  const solo = soloCard();
+  if (solo) list.appendChild(solo);
   if (!userAccs().length) list.appendChild(el("p", { class: "mg-empty", text: "추적 중인 계정이 없습니다. 위쪽 '계정 찾기'에서 이름·@아이디·프로필 주소로 찾아 추가하세요." }));
   if (allBox) { allBox.textContent = ""; allCard().forEach((x) => allBox.appendChild(x)); allBox.scrollTop = keepAll; }
   list.scrollTop = keep;
@@ -480,11 +498,10 @@ function setGroupsHidden(gids, hide) {
 // 사용 방법: 머리줄 아래로 겹쳐 뜨므로 바깥을 누르거나 Esc로 닫습니다
 document.addEventListener("click", (e) => { const h = $("mgHelp"); if (h.open && !h.contains(e.target)) h.open = false; });
 document.addEventListener("keydown", (e) => { const h = $("mgHelp"); if (e.key === "Escape" && h.open) { h.open = false; h.querySelector("summary").focus(); } });
-$("selAll").addEventListener("click", () => { selKeys = userAccs().map((t) => selKey(ALL_SCOPE, t.id)); renderTracked(); });
 $("selClear").addEventListener("click", () => { selKeys = []; renderTracked(); });
 $("dApply").addEventListener("click", () => {
   if (!selKeys.length) { needPick(); return; }
-  const d = Number($("dDays").value), ids = new Set(selAccIds().filter((id) => !NOTICE_IDS.has(id)));   // 공지 계정의 기간은 1개월 고정
+  const d = Number($("dDays").value), ids = new Set(selKeys.filter((id) => !NOTICE_IDS.has(id)));   // 공지 계정의 기간은 1개월 고정
   if (!ids.size) { toast("공지 계정의 가져올 기간은 바꿀 수 없습니다.", "error"); return; }
   commit(null, tracked.map((t) => { if (!ids.has(t.id)) return t; const c = { ...t }; if (d) c.days = d; else delete c.days; return c; }),
     "고른 계정 " + ids.size + "개의 가져올 기간을 " + (d ? daysText(d) + "(" + d + "일)" : "기본(" + winDays + "일)") + "로 정했습니다. 든 모든 그룹에서 같습니다.");
@@ -494,9 +511,9 @@ $("groupForm").addEventListener("submit", async (ev) => {
   ev.preventDefault();
   const name = $("gName").value.trim().slice(0, 30);
   if (!selKeys.length) { needPick(); return; }
-  if (!name) { toast("넣을 그룹 이름을 적어 주세요. 그룹에서 빼려면 '그룹에서 빼기'를 누르세요.", "error"); $("gName").focus(); return; }
+  if (!name) { toast("넣을 그룹 이름을 적어 주세요. 그룹에서 빼려면 '모든 그룹에서 빼기'를 누르세요.", "error"); $("gName").focus(); return; }
   if (name === NOTICE_GROUP) { toast("‘" + NOTICE_GROUP + "’은 공지 계정 전용 그룹이라 쓸 수 없습니다.", "error"); return; }
-  const pick = selAccIds().filter((id) => !NOTICE_IDS.has(id));
+  const pick = selKeys.filter((id) => !NOTICE_IDS.has(id));
   if (!pick.length) { toast("공지 계정은 다른 그룹에 넣을 수 없습니다.", "error"); return; }
   // 숨김 상태: 이미 있는 그룹이면 그 그룹을 따르고(숨긴 그룹이면 그 그룹 안에서는 숨김), 새 그룹이면 고른 계정이 모두 어디에서도 안 보일 때만 숨김
   peopleMap();
@@ -506,21 +523,15 @@ $("groupForm").addEventListener("submit", async (ev) => {
   const nextG = g0 ? groupList.map((g) => (g === g0 ? add(g) : g)) : [...groupList, add({ id: newGid(), name, members: [] })];
   if (await commit(nextG, null, "계정 " + pick.length + "개를 ‘" + name + "’ 그룹에 넣었습니다." + (hide ? " (숨긴 그룹이라 그 그룹 줄에는 보이지 않습니다)" : ""))) $("gName").value = "";
 });
-// 그룹에서 빼기: 그룹 카드에서 고른 계정은 그 그룹에서만, 전체 계정에서 고른 계정은 모든 그룹에서 뺍니다
+// 모든 그룹에서 빼기: 고른 계정을 든 모든 그룹에서 뺍니다(추적은 계속, '그룹 없는 계정'이 됨). 한 그룹에서만 빼려면 그룹 카드의 ×
 $("gClear").addEventListener("click", () => {
-  const out = new Map();   // 그룹 ID → 뺄 계정
-  selKeys.forEach((k) => {
-    const [scope, id] = splitKey(k);
-    if (NOTICE_IDS.has(id)) return;
-    (scope === ALL_SCOPE ? grpsOf({ id }).map((g) => g.id) : [scope]).forEach((gid) => { if (gid === NOTICE_GID) return; if (!out.has(gid)) out.set(gid, new Set()); out.get(gid).add(id); });
-  });
-  const n = [...out.values()].reduce((a, s) => a + s.size, 0);
-  if (!n) { toast("고른 계정 중 그룹에 든 계정이 없습니다.", "error"); return; }
-  const ids = new Set([...out.values()].flatMap((s) => [...s]));
-  selKeys = selKeys.filter((k) => splitKey(k)[0] === ALL_SCOPE);
-  commit(groupList.map((g) => (out.has(g.id) ? { ...g, members: g.members.filter((m) => !out.get(g.id).has(m.id)) } : g)), null,
-    "계정 " + ids.size + "개를 " + (out.size === 1 ? "‘" + grpOf([...out.keys()][0]).name + "’ 그룹" : "그룹 " + out.size + "개") + "에서 뺐습니다.");
+  const ids = new Set(selKeys.filter((id) => !NOTICE_IDS.has(id) && grpsOf({ id }).some((g) => g.id !== NOTICE_GID)));
+  if (!ids.size) { toast("고른 계정 중 그룹에 든 계정이 없습니다.", "error"); return; }
+  const gs = groupList.filter((g) => g.id !== NOTICE_GID && g.members.some((m) => ids.has(m.id)));
+  commit(groupList.map((g) => (g.id !== NOTICE_GID && g.members.some((m) => ids.has(m.id)) ? { ...g, members: g.members.filter((m) => !ids.has(m.id)) } : g)), null,
+    "계정 " + ids.size + "개를 " + (gs.length === 1 ? "‘" + gs[0].name + "’ 그룹" : "그룹 " + gs.length + "개") + "에서 뺐습니다.");
 });
+// 숨기기/다시 보이기: 고른 계정을 든 모든 그룹에서(그룹이 없으면 그 계정을). 한 그룹에서만 숨기려면 그룹 카드의 눈 버튼
 $("selHide").addEventListener("click", () => {
   const spots = selSpots();
   if (!spots.length) { if (selKeys.length) toast("공지 그룹은 그룹 카드의 눈 버튼(숨김 설정)으로 바꿉니다.", "error"); else needPick(); return; }
@@ -563,12 +574,12 @@ function openRename(gid) {
 
 // 제거: 고른 계정을 추적 목록에서 지웁니다(그 계정으로 모은 글도 함께). 확인 창에서 한 번 더 확인합니다. 공지 계정은 지울 수 없음
 const closeRm = () => { $("rmModal").hidden = true; };
-const rmIds = () => selAccIds().filter((id) => !NOTICE_IDS.has(id));
+const rmIds = () => selKeys.filter((id) => !NOTICE_IDS.has(id));
 $("selRemove").addEventListener("click", () => {
   if (!selKeys.length) { needPick(); return; }
   const ids = rmIds();
   if (!ids.length) { toast("공지 그룹 계정은 지울 수 없습니다.", "error"); return; }
-  $("rmList").textContent = ids.map((id) => trackedOf(id)).filter(Boolean).map((t) => PLATFORM[t.platform] + " " + accName(t)).join(" · ") + (ids.length < selAccIds().length ? " (공지 계정은 빼고)" : "") + " — 든 모든 그룹에서 빠집니다.";
+  $("rmList").textContent = ids.map((id) => trackedOf(id)).filter(Boolean).map((t) => PLATFORM[t.platform] + " " + accName(t)).join(" · ") + (ids.length < selKeys.length ? " (공지 계정은 빼고)" : "") + " — 든 모든 그룹에서 빠집니다.";
   $("rmModal").hidden = false;
   $("rmCancel").focus();
 });

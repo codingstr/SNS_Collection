@@ -84,7 +84,7 @@ async function removeTrackedIds(ids) {
   groupList = groupList.map((g) => (g.members.some((m) => set.has(m.id)) ? { ...g, members: g.members.filter((m) => !set.has(m.id)) } : g)).filter((g) => g.id === NOTICE_GID || g.members.length);
   // 이 계정으로 모은 글도 함께 지웁니다(공동 게시물처럼 남은 다른 계정에도 이어진 글은 그 계정 글로 남김)
   items = items.filter((it) => viasOf(it).some((v) => !set.has(v))).map((it) => (it.vias && it.vias.some((v) => set.has(v)) ? { ...it, vias: it.vias.filter((v) => !set.has(v)), via: it.vias.find((v) => !set.has(v)) } : it));
-  selKeys = selKeys.filter((k) => !set.has(k.slice(k.indexOf("|") + 1)));
+  selKeys = selKeys.filter((id) => !set.has(id));
   ids.forEach((i) => removedIds.add(i)); // 서버가 아직 옛 목록을 돌려줘도 다시 나타나지 않게 합니다
   renderTracked(); renderTabs(); renderList();
   try { await saveTracked(); toast(ids.length > 1 ? "계정 " + ids.length + "개를 제거했습니다." : "계정을 제거했습니다."); } catch (e) { showErr(e); }

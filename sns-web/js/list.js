@@ -714,10 +714,12 @@ function homeItems() {
   }
   return out;
 }
-/* 사람별 프로필 사진: 계정별 사진은 이 브라우저에 작게 저장하고, 이름 옆에 쓸 사진(유튜브·X·인스타)은 사람마다 고릅니다. */
-let picMap = {}, picPick = {};
-try { picMap = JSON.parse(lsGet("snsPics", "{}")) || {}; picPick = JSON.parse(lsGet("snsPicPick", "{}")) || {}; } catch (e) {}
-function savePics() { lsSet("snsPics", JSON.stringify(picMap)); lsSet("snsPicPick", JSON.stringify(picPick)); }
+/* 사람별 프로필 사진: 계정별 사진(검색 결과·서버에서 받은 것)은 이 브라우저에 작게 저장합니다.
+   그룹 이름 옆 사진은 고르지 않고, 사진이 있는 첫 계정(유튜브·X·인스타 순)을 씁니다(facePick). 사진을 직접 올리는 기능은 없습니다. */
+let picMap = {};
+try { picMap = JSON.parse(lsGet("snsPics", "{}")) || {}; } catch (e) {}
+try { localStorage.removeItem(ukey("snsPicPick")); } catch (e) {}   // 예전 '이름 옆 사진 고르기' 값(없앤 기능)
+function savePics() { lsSet("snsPics", JSON.stringify(picMap)); }
 // 사진을 96px 정사각형으로 줄여 저장합니다(계정당 약 3~6KB).
 function storePic(id, src) {
   return new Promise((resolve) => {
@@ -735,28 +737,16 @@ function storePic(id, src) {
     im.src = src;
   });
 }
-function pickPicFile(id) {
-  const f = el("input", { type: "file", accept: "image/*", hidden: "" });
-  f.addEventListener("change", () => {
-    const file = f.files && f.files[0]; f.remove();
-    if (!file) return;
-    const rd = new FileReader();
-    rd.onload = async () => { if (await storePic(id, String(rd.result))) renderList(); };
-    rd.readAsDataURL(file);
-  });
-  document.body.appendChild(f); f.click();
-}
 let favs = new Set();
 try { favs = new Set(JSON.parse(lsGet("snsFavs", "[]"))); } catch (e) {}
 const saveFavs = () => lsSet("snsFavs", JSON.stringify([...favs]));
-// 예전에 그룹 이름으로 기억한 즐겨찾기·사진 고른 것을 그룹 ID로 옮깁니다(이 브라우저·아이디마다 한 번, 그룹 목록을 처음 받았을 때)
+// 예전에 그룹 이름으로 기억한 즐겨찾기를 그룹 ID로 옮깁니다(이 브라우저·아이디마다 한 번, 그룹 목록을 처음 받았을 때)
 function migrateGroupKeys() {
   if (lsGet("snsGidKeys", "") === "1" || !groupList.length) return;
   const idOf = (n) => (n === NOTICE_GROUP ? NOTICE_GID : (grpByName(n) || {}).id);
   let ch = false;
   [...favs].forEach((n) => { const id = idOf(n); if (id && id !== n) { favs.delete(n); favs.add(id); ch = true; } });
-  Object.keys(picPick).forEach((n) => { const id = idOf(n); if (id && id !== n) { picPick[id] = picPick[n]; delete picPick[n]; ch = true; } });
-  if (ch) { saveFavs(); savePics(); }
+  if (ch) saveFavs();
   lsSet("snsGidKeys", "1");
 }
 // 보던 자리는 그대로 둡니다(예전에는 다시 그리면서 글 영역이 맨 위로 올라갔음). 즐겨찾기 화면에서 해제하면 그 줄만 빠짐
@@ -776,40 +766,17 @@ function picFace(t, name, cls) {
   const src = t && picMap[t.id];
   return src ? el("img", { class: cls, src, alt: "", referrerpolicy: "no-referrer" }) : el("span", { class: cls + " ph", text: (name || "?").trim().charAt(0).toUpperCase() });
 }
-function closePicMenu() { const m = document.getElementById("picMenu"); if (m) m.remove(); }
-document.addEventListener("click", (e) => { if (!e.target.closest || !e.target.closest("#picMenu, .pav")) closePicMenu(); });
-document.addEventListener("keydown", (e) => { if (e.key === "Escape") closePicMenu(); });
-// 이름 옆 프로필 사진. 누르면 이 사람의 계정 중 어느 사진을 쓸지 고릅니다.
+// 그룹(사람)의 대표 사진으로 쓸 계정: 사진이 있는 첫 계정(유튜브·X·인스타 순), 없으면 첫 계정(글자로 표시)
+const facePick = (accs) => accs.find((t) => picMap[t.id]) || accs[0];
 // 그룹 없는 계정 하나짜리 줄인지(이름은 내부적으로 "매체 @계정"이지만 화면에는 "@계정"과 매체 아이콘으로 보여 줌)
 function soloAcct(r) { const a = r && r.ids && !r.gid ? personAccounts(r) : []; return a.length === 1 ? a[0] : null; }
 // 보여 줄 이름: 그룹 없는 계정은 "@계정", 그룹은 그룹 이름(매체 탭의 줄은 줄 이름 label)
 function dispName(r) { const t = soloAcct(r); return t ? (t.handle ? "@" + t.handle : t.channelId || r.name) : r.label || r.group || r.name; }
+// 이름 옆 프로필 사진(누를 수 없음). 그룹 없는 계정은 오른쪽 아래에 매체 아이콘
 function personAvatar(r) {
-  const accs = personAccounts(r);
-  const chosen = accs.find((t) => t.platform === picPick[r.name]) || accs.find((t) => picMap[t.id]) || accs[0];
   const solo = soloAcct(r);
-  const b = el("button", { type: "button", class: "pav", title: "프로필 사진 고르기", "aria-label": dispName(r) + " 프로필 사진 고르기" }, [picFace(chosen, solo ? (solo.handle || solo.channelId || r.name) : dispName(r), "pface")]);
+  const b = el("span", { class: "pav", "aria-hidden": "true" }, [picFace(facePick(personAccounts(r)), solo ? (solo.handle || solo.channelId || r.name) : dispName(r), "pface")]);
   if (solo && typeof pIcon === "function") b.appendChild(el("span", { class: "pbadge", "aria-hidden": "true" }, [pIcon(solo.platform)]));
-  b.addEventListener("click", (ev) => {
-    ev.stopPropagation();
-    if (document.getElementById("picMenu")) { closePicMenu(); return; }
-    const menu = el("div", { id: "picMenu", role: "menu" }, [el("div", { class: "pm-h", text: "이름 옆에 보일 사진" })]);
-    accs.forEach((t) => {
-      const row = el("div", { class: "pm-row" + (t === chosen ? " on" : "") });
-      const pick = el("button", { type: "button", class: "pm-pick", role: "menuitemradio", "aria-checked": String(t === chosen) }, [
-        picFace(t, dispName(r), "pface"),
-        el("span", { class: "pm-t" }, [el("b", { text: PLATFORM[t.platform] }), el("span", { text: t.handle ? "@" + t.handle : "" })]),
-      ]);
-      pick.addEventListener("click", () => { picPick[r.name] = t.platform; savePics(); closePicMenu(); renderList(); });
-      const up = el("button", { type: "button", class: "pm-up", text: picMap[t.id] ? "변경" : "사진 올리기", title: "이 계정의 사진을 직접 올립니다" });
-      up.addEventListener("click", () => { closePicMenu(); pickPicFile(t.id); });
-      row.appendChild(pick); row.appendChild(up); menu.appendChild(row);
-    });
-    document.body.appendChild(menu);
-    const rc = b.getBoundingClientRect();
-    menu.style.left = Math.max(8, Math.min(rc.left, window.innerWidth - menu.offsetWidth - 8)) + "px";
-    menu.style.top = Math.min(rc.bottom + 6, window.innerHeight - menu.offsetHeight - 8) + "px";
-  });
   return b;
 }
 // 사람별 화면에서 그 사람의 줄로 스크롤합니다(위에 붙어 있는 그룹 줄에 가려지지 않게).
@@ -917,7 +884,7 @@ function sidePeople(rows, sel, focusName, noJump) {
   const bar = el("div", { class: "pbar" });
   rows.forEach((r) => {
     const label = personLabel(r), accs = personAccounts(r);
-    const chosen = accs.find((t) => t.platform === picPick[r.name]) || accs.find((t) => picMap[t.id]) || accs[0];
+    const chosen = facePick(accs);
     const unread = r.list.some((it) => !seen.has(it.id));
     const b = el("button", { type: "button", class: (focusName === r.name ? "active" : "") + (unread ? " new" : ""), "aria-label": label + " " + r.list.length + "건" + (unread ? ", 안 읽은 글 있음" : "") + (jump ? " · 눌러서 그 줄로 이동" : "") },
       [picFace(chosen, label.replace(/^@/, ""), "pface"), el("span", { class: "nm", text: label }), el("span", { class: "n", text: String(r.list.length) })]);

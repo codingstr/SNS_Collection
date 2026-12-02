@@ -34,7 +34,7 @@ function storyData() {
     }));
     if (plat && !hasPlat && !sel.has(p.name)) return;
     const accs = personAccounts(p);
-    const chosen = accs.find((t) => t.platform === picPick[p.name]) || accs.find((t) => picMap[t.id]) || accs[0];
+    const chosen = facePick(accs);
     list.push({ p, unread: [...unread], latest, chosen, on: sel.has(p.name) });
   });
   // 안 읽은 글이 있는 그룹을 앞으로, 그 안에서는 최근 글 순(인스타그램 스토리처럼)
