@@ -2627,3 +2627,8 @@ html[data-design="bento"] #adminPanel .ad-seg button+button{border-left:0}
 html[data-design="bento"] #adminPanel .ad-seg button:hover:not(.active){background:var(--soft);color:var(--fg)}
 html[data-design="bento"] #adminPanel .ad-seg button.active{color:var(--accent-fg)}
 html[data-design="bento"] #adminPanel .ad-seg button:focus-visible{outline:2px solid var(--accent);outline-offset:-2px}
+
+/* 사람별 화면의 매체 칸(유튜브 영상·게시물·X·인스타): PC는 한 줄에 2개, 좁은 화면(휴대폰)에서는 한 줄에 1개씩 */
+@media (max-width:860px){
+  html[data-design="bento"] .sections.media-grid{grid-template-columns:minmax(0,1fr)}
+}

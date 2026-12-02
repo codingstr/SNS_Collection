@@ -799,7 +799,9 @@ function sizeSections(g) {
   if (!g || !g.isConnected) return;
   const secs = [...g.querySelectorAll(":scope > .sections > .sec, :scope > .sec")];
   if (secs.length < 2) return;
-  const rowsOf = (s) => { const mg = s.querySelector(":scope > .media-grid, :scope > .sections.media-grid"); return mg ? { mg, n: Math.ceil(mg.querySelectorAll(":scope > .sec").length / 2) } : null; };
+  // 매체 칸은 PC에서 한 줄에 2개, 좁은 화면(휴대폰)에서는 1개(bento.css)
+  const colsOf = (mg) => Math.max(1, getComputedStyle(mg).gridTemplateColumns.split(" ").filter(Boolean).length);
+  const rowsOf = (s) => { const mg = s.querySelector(":scope > .media-grid, :scope > .sections.media-grid"); return mg ? { mg, n: Math.ceil(mg.querySelectorAll(":scope > .sec").length / colsOf(mg)) } : null; };
   const measure = (s) => { const o = s.style.contentVisibility; s.style.contentVisibility = "visible"; const h = s.getBoundingClientRect().height; const r = rowsOf(s); const mgH = r ? r.mg.getBoundingClientRect().height : 0; s.style.contentVisibility = o; return { h, r, mgH }; };
   let ref = null, single = 0;
   for (const s of secs) {
