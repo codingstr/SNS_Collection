@@ -48,7 +48,7 @@ from notice import NOTICE_GROUP, NOTICE_IDS
 from auth import hash_pw, sha, user_by_session
 from collector import collector, get_login_state
 from collector.runner import AUTO_EVERY_MS, LOGIN_ACCTS, kv_get, page_urls
-from db import DB_PATH, get_db, reset_seen
+from db import DB_PATH, GHOST_ID, delete_user, get_db, reset_seen
 
 router = APIRouter()
 log = logging.getLogger("admin")
@@ -70,7 +70,7 @@ def _uid(p) -> str:
 
 def _user(db, uid: str):
     u = db.execute("SELECT * FROM users WHERE id = ?", (uid,)).fetchone()
-    if not u:
+    if not u or u["id"] == GHOST_ID:   # 탈퇴한 사용자의 댓글 자리를 맡는 예약 계정(db.py)은 다룰 수 없음
         raise OpError("없는 사용자입니다(이미 삭제되었을 수 있습니다).")
     return u
 
@@ -92,8 +92,8 @@ def _not_admin(u, what: str):
 def users(db):
     rows = db.execute("""SELECT u.id, u.is_admin, u.must_change, u.created_at, s.tracked, s.groups, s.status,
                                 (SELECT COUNT(*) FROM sessions x WHERE x.user_id = u.id AND x.expires_at > ? AND x.sv = u.sv) AS logins
-                         FROM users u LEFT JOIN user_state s ON s.user_id = u.id ORDER BY u.is_admin DESC, u.id""",
-                      (int(time.time()),)).fetchall()
+                         FROM users u LEFT JOIN user_state s ON s.user_id = u.id WHERE u.id != ? ORDER BY u.is_admin DESC, u.id""",
+                      (int(time.time()), GHOST_ID)).fetchall()
     out = []
     for r in rows:
         tracked = json.loads(r["tracked"] or "[]")
@@ -322,7 +322,7 @@ def server_info(db):
     diag.pop("targets", None)   # 페이지 목록 전체는 'SNS 계정 상태'에서 계정마다 보여 줌
     return {"login": get_login_state(), "loginAccts": list(LOGIN_ACCTS), "lastAuto": kv_get("lastAuto", 0) or 0, "autoDiag": diag,
             "autoMinutes": AUTO_EVERY_MS // 60000, **collector.queue_info(),
-            "counts": {"users": n("SELECT COUNT(*) FROM users"), "items": n("SELECT COUNT(*) FROM items"),
+            "counts": {"users": db.execute("SELECT COUNT(*) FROM users WHERE id != ?", (GHOST_ID,)).fetchone()[0], "items": n("SELECT COUNT(*) FROM items"),
                        "pages": n("SELECT COUNT(*) FROM page_log"), "errors": n("SELECT COUNT(*) FROM page_log WHERE error != ''")}}
 
 
@@ -396,7 +396,7 @@ def handle(db, me: str, act: str, p: dict):
         return True
     if act == "deleteUser":
         _not_admin(u, "삭제")
-        db.execute("DELETE FROM users WHERE id = ?", (uid,))   # 세션·상태·본 글 기록은 ON DELETE CASCADE로 같이 지워짐
+        delete_user(db, uid)   # 세션·상태·본 글 기록 등은 ON DELETE CASCADE로 같이 지워짐(남의 답글이 달린 댓글은 자리만 남김)
         return True
     raise OpError("알 수 없는 요청입니다.")
 

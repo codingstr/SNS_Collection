@@ -21,7 +21,7 @@ import time
 from fastapi import APIRouter, Body, Request
 from fastapi.responses import JSONResponse
 
-from db import get_db
+from db import delete_user, get_db
 
 router = APIRouter()
 log = logging.getLogger("auth")
@@ -164,10 +164,10 @@ def handle(db, act: str, body: dict, ip: str):
             db.execute("DELETE FROM sessions WHERE user_id = ?", (user["id"],))  # 다른 기기 로그인 해제
             return 200, {"ok": True, "session": new_session(db, user["id"], sv)}
 
-        # 계정 삭제: 세션 등 이 계정에 딸린 데이터는 ON DELETE CASCADE로 같이 지워집니다.
+        # 계정 삭제: 세션 등 이 계정에 딸린 데이터는 ON DELETE CASCADE로 같이 지워집니다(남의 답글이 달린 댓글은 자리만 남김, db.delete_user).
         if user["is_admin"] and not db.execute("SELECT 1 FROM users WHERE is_admin = 1 AND id != ?", (user["id"],)).fetchone():
             return fail(400, "마지막 관리자 계정은 지울 수 없습니다. (서버 PC의 admin_setup으로 다른 관리자를 먼저 정하세요)")
-        db.execute("DELETE FROM users WHERE id = ?", (user["id"],))
+        delete_user(db, user["id"])
         return 200, {"ok": True}
 
     if act == "logout":

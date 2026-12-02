@@ -105,7 +105,7 @@ CREATE TABLE IF NOT EXISTS page_log (
   error       TEXT NOT NULL DEFAULT '',    -- 실패했으면 그 이유
   ok_at       INTEGER NOT NULL DEFAULT 0   -- 마지막으로 성공한 시각(밀리초)
 );
--- 커뮤니티(community.py). 모든 사용자가 같이 봅니다. 사용자를 지우면 그 사람의 글·댓글·좋아요도 지워집니다.
+-- 커뮤니티(community.py). 모든 사용자가 같이 봅니다. 사용자를 지우면 그 사람의 글·댓글·좋아요도 지워집니다(남의 답글이 달린 댓글은 자리만 남김, delete_user).
 CREATE TABLE IF NOT EXISTS cm_posts (
   id          INTEGER PRIMARY KEY AUTOINCREMENT,
   author      TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
@@ -153,7 +153,7 @@ CREATE TABLE IF NOT EXISTS cm_images (
 );
 CREATE INDEX IF NOT EXISTS cm_images_post ON cm_images(post_id);
 -- 사용자별 '어디까지 봤는지'(글·댓글 번호). 기기끼리 같이 씁니다.
---   scope: all(전체 커뮤니티) / g:그룹 이름(그룹 커뮤니티) → 카드의 새 글 수, visit(커뮤니티 화면) → 위쪽 '커뮤니티' 버튼의 새 글 점,
+--   scope: all(전체 커뮤니티) / g:그룹 ID(그룹 커뮤니티) → 카드의 새 글 수, visit(커뮤니티 화면) → 위쪽 '커뮤니티' 버튼의 새 글 점,
 --          notif(댓글 알림, 댓글 번호)
 CREATE TABLE IF NOT EXISTS cm_seen (
   user_id     TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
@@ -220,6 +220,37 @@ def reset_seen(db, uid: str, keep_notice: bool = False):
         return db.execute(f"DELETE FROM seen WHERE user_id = ? AND item_id NOT IN (SELECT item_id FROM item_via WHERE via IN ({marks}))",
                           (uid, *NOTICE_IDS)).rowcount
     return db.execute("DELETE FROM seen WHERE user_id = ?", (uid,)).rowcount
+
+
+# 탈퇴한 사용자의 '지운 댓글' 자리를 맡는 예약 계정. 아이디 규칙(영문 소문자·숫자·_ . -)에 맞지 않아 가입·로그인·admin_setup으로 쓸 수 없고,
+# 비밀번호 해시도 없는 값이라 맞는 비밀번호가 없습니다. 관리 탭의 사용자 목록·수에서도 뺍니다(admin.py).
+GHOST_ID = "~deleted"
+
+
+def delete_user(db, uid: str):
+    """사용자 삭제(탈퇴·관리자 삭제 공통). 세션·상태·글·댓글·좋아요 등은 ON DELETE CASCADE로 같이 지워집니다.
+    - 남의 글에 단 댓글 중 다른 사람의 답글이 달린 것: 댓글 하나를 지울 때처럼 '지운 댓글' 자리로 남깁니다(작성자를 GHOST_ID로).
+      안 그러면 그 아래 다른 사람의 답글까지 같이 지워집니다(cm_comments.parent_id도 연결 삭제)
+    - 그 자리로 남긴 댓글의 신고는 지웁니다(내용이 없어졌으므로)
+    - 지운 뒤 정리: 답글이 모두 없어진 빈 자리, 없는 댓글을 가리키는 신고(cm_reports.comment_id는 외래키가 아니라 저절로 안 지워짐)"""
+    keep = [r[0] for r in db.execute(
+        """SELECT c.id FROM cm_comments c JOIN cm_posts p ON p.id = c.post_id
+           WHERE c.author = ? AND c.parent_id IS NULL AND p.author != ?
+             AND EXISTS (SELECT 1 FROM cm_comments r WHERE r.parent_id = c.id AND r.author != ?)""", (uid, uid, uid))]
+    if keep:
+        db.execute("INSERT OR IGNORE INTO users(id, salt, hash, token, sv, created_at) VALUES (?, '', '-', '', 0, 0)", (GHOST_ID,))
+        marks = ",".join("?" * len(keep))
+        db.execute(f"DELETE FROM cm_reports WHERE comment_id IN ({marks})", keep)
+        db.execute(f"UPDATE cm_comments SET author = ?, deleted = 1, body = '', edited_at = 0 WHERE id IN ({marks})", (GHOST_ID, *keep))
+    db.execute("DELETE FROM users WHERE id = ?", (uid,))
+    cm_cleanup(db)
+
+
+def cm_cleanup(db):
+    """커뮤니티 뒷정리: 답글이 모두 없어진 '지운 댓글' 자리, 없는 댓글을 가리키는 신고."""
+    db.execute("""DELETE FROM cm_comments WHERE deleted = 1
+                  AND NOT EXISTS (SELECT 1 FROM cm_comments r WHERE r.parent_id = cm_comments.id)""")
+    db.execute("DELETE FROM cm_reports WHERE comment_id != 0 AND comment_id NOT IN (SELECT id FROM cm_comments)")
 
 
 def init_db():
@@ -325,6 +356,9 @@ def init_db():
                     db.execute("UPDATE OR IGNORE cm_seen SET scope = ? WHERE user_id = ? AND scope = ?", ("g:" + g["id"], uid, "g:" + g["name"]))
         if ver < SCHEMA_VERSION:
             db.execute(f"PRAGMA user_version = {SCHEMA_VERSION}")
+        # 탈퇴한 사용자의 댓글 자리를 맡는 예약 계정(없으면 만듦. 로그인할 수 없음)과 커뮤니티 뒷정리(예전 탈퇴로 남은 신고 등)
+        db.execute("INSERT OR IGNORE INTO users(id, salt, hash, token, sv, created_at) VALUES (?, '', '-', '', 0, 0)", (GHOST_ID,))
+        cm_cleanup(db)
         now = int(time.time())
         db.execute("DELETE FROM sessions WHERE expires_at < ?", (now,))
         db.execute("DELETE FROM rate_limits WHERE reset_at < ?", (now,))
