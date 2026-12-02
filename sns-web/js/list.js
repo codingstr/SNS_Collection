@@ -752,9 +752,10 @@ function migrateGroupKeys() {
 }
 // 보던 자리는 그대로 둡니다(예전에는 다시 그리면서 글 영역이 맨 위로 올라갔음). 즐겨찾기 화면에서 해제하면 그 줄만 빠짐
 function toggleFav(name) { if (favs.has(name)) favs.delete(name); else favs.add(name); saveFavs(); keepView(renderList); if (window.searchDrop) searchDrop(true); }
-function favStar(name) {
+// name: 즐겨찾기 열쇠(그룹 ID 등), label: 화면에 보일 이름
+function favStar(name, label) {
   const on = favs.has(name);
-  const b = el("button", { type: "button", class: "pstar" + (on ? " on" : ""), text: on ? "★" : "☆", title: on ? "즐겨찾기 해제" : "즐겨찾기에 추가", "aria-pressed": String(on), "aria-label": name + " 즐겨찾기" });
+  const b = el("button", { type: "button", class: "pstar" + (on ? " on" : ""), text: on ? "★" : "☆", title: on ? "즐겨찾기 해제" : "즐겨찾기에 추가", "aria-pressed": String(on), "aria-label": (label || name) + " 즐겨찾기" });
   b.addEventListener("click", (e) => { e.stopPropagation(); toggleFav(name); });
   return b;
 }
@@ -920,7 +921,7 @@ function personSection(r, limit, more, onName, onPlat) {
     name.addEventListener("click", onName);
     name.addEventListener("keydown", (e) => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); onName(); } });
   } else name = el("h3", { text: dispName(r) });
-  const head = personHead(el("div", { class: "sec-head" }, [personAvatar(r), name, ...cmBtnFor(r), favStar(r.name), platMeta(r, onPlat)]), r);
+  const head = personHead(el("div", { class: "sec-head" }, [personAvatar(r), name, ...cmBtnFor(r), favStar(r.name, dispName(r)), platMeta(r, onPlat)]), r);
   const sec = el("section", { class: "sec" }, [head, mediaRows(r, limit, more)]);
   sec._person = r.name;
   return sec;
@@ -1041,7 +1042,7 @@ function renderList() {
     if (focusName) {
       const r = rows.find((x) => x.name === focusName);
       if (personPlat) {
-        const back = el("button", { type: "button", text: "← " + r.name });
+        const back = el("button", { type: "button", text: "← " + dispName(r) });   // r.name은 그룹 ID(화면에는 그룹 이름)
         back.addEventListener("click", () => { if (backCtx) {
           const c = backCtx; backCtx = null;
           activeTab = c.tab; personFocus = c.pf; personPlat = c.pp;
@@ -1053,7 +1054,7 @@ function renderList() {
         body.appendChild(platFull(r, personPlat, back, "pp|" + personFocus + "|" + personPlat));
       } else {
         body.appendChild(el("section", { class: "sec" }, [
-          personHead(el("div", { class: "sec-head" }, [personAvatar(r), el("h3", { text: dispName(r) }), ...cmBtnFor(r), favStar(r.name), platMeta(r)]), r),
+          personHead(el("div", { class: "sec-head" }, [personAvatar(r), el("h3", { text: dispName(r) }), ...cmBtnFor(r), favStar(r.name, dispName(r)), platMeta(r)]), r),
           mediaRows(r, 30, (k) => { backCtx = null; personFocus = r.name; personPlat = k; renderList(); }),
         ]));
       }
