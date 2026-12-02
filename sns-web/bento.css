@@ -2632,3 +2632,16 @@ html[data-design="bento"] #adminPanel .ad-seg button:focus-visible{outline:2px s
 @media (max-width:860px){
   html[data-design="bento"] .sections.media-grid{grid-template-columns:minmax(0,1fr)}
 }
+
+/* 좁은 화면의 보기 기준 탭(사람별·유튜브·X·인스타): 늘 한 줄에 같은 폭으로. 아주 좁으면 숫자·아이콘을 줄임 */
+@media (max-width:860px){
+  html[data-design="bento"] #tabs{display:grid;grid-auto-flow:column;grid-auto-columns:minmax(0,1fr)}
+  html[data-design="bento"] #tabs button{min-width:0;justify-content:center;gap:8px;padding:8px 10px 8px 14px}
+  html[data-design="bento"] #tabs .n{margin-right:0;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+}
+@media (max-width:520px){
+  html[data-design="bento"] #tabs{gap:5px;padding:8px !important;border-radius:22px}
+  html[data-design="bento"] #tabs button{gap:5px;padding:5px 6px 5px 9px}
+  html[data-design="bento"] #tabs .n{font-size:13px}
+  html[data-design="bento"] #tabs .tabico{width:24px;height:24px}
+}
