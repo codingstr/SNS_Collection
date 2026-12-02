@@ -2557,3 +2557,73 @@ html[data-design="bento"] #trackPanel #mgBar .mg-selinfo b{line-height:1.5}
 html[data-design="bento"] #trackPanel .mg-soloface{background:transparent;border:1.5px dashed color-mix(in srgb,var(--muted) 70%,transparent);box-shadow:none;color:var(--muted);font-weight:700}
 /* v504: 답글 수정 칸 앞의 받는 사람 태그(@아이디). 고칠 수 없는 이름표 */
 html[data-design="bento"] #communityPanel .cm-cform .cm-to{flex:none;align-self:center;padding:0 4px 0 6px;font-size:13px;font-weight:700;color:var(--accent);white-space:nowrap}
+
+/* 관리: 대시보드 탭(js/admin.js의 renderAdDash). 막대는 하나의 값만, 색은 테마 포인트색. 수집 상태만 상태 색(정상·오래됨·오류) */
+html[data-design="bento"] #adminPanel .ad-stats{display:grid;grid-template-columns:repeat(auto-fit,minmax(130px,1fr));gap:12px;margin-bottom:12px}
+html[data-design="bento"] #adminPanel .ad-stat{display:flex;flex-direction:column;gap:2px;padding:14px 18px;border-radius:20px;background:var(--soft);min-width:0}
+html[data-design="bento"] #adminPanel .ad-slabel{font-size:12.5px;color:var(--muted)}
+html[data-design="bento"] #adminPanel .ad-sval{font-size:26px;line-height:1.25;font-weight:700;color:var(--fg);font-variant-numeric:tabular-nums}
+html[data-design="bento"] #adminPanel .ad-ssub{font-size:12px;color:var(--muted);min-height:1.2em}
+html[data-design="bento"] #adminPanel .ad-dash{grid-template-columns:repeat(auto-fill,minmax(340px,1fr))}
+html[data-design="bento"] #adminPanel .ad-wide{grid-column:1 / -1}
+html[data-design="bento"] #adminPanel .ad-chead{display:flex;align-items:center;gap:10px;flex-wrap:wrap}
+html[data-design="bento"] #adminPanel .ad-chead h3{margin:0}
+html[data-design="bento"] #adminPanel .ad-seg{margin-left:auto}
+html[data-design="bento"] #adminPanel .ad-csum{margin:0;font-size:12.5px;color:var(--muted)}
+html[data-design="bento"] #adminPanel .ad-plot{position:relative;height:180px;margin:10px 0 0 28px}
+html[data-design="bento"] #adminPanel .ad-grid{position:absolute;inset:0;pointer-events:none}
+html[data-design="bento"] #adminPanel .ad-grid span{position:absolute;left:-28px;right:0;height:0;border-top:1px solid color-mix(in srgb,var(--line) 70%,transparent);font-size:10.5px;line-height:0;color:var(--muted);font-variant-numeric:tabular-nums}
+html[data-design="bento"] #adminPanel .ad-grid span:last-child{border-top-color:var(--line)}
+html[data-design="bento"] #adminPanel .ad-bars{position:absolute;inset:0;display:flex;align-items:stretch;gap:2px}
+html[data-design="bento"] #adminPanel .ad-col{flex:1 1 0;min-width:0;display:flex;align-items:flex-end;justify-content:center;border-radius:4px;cursor:default;outline:none}
+html[data-design="bento"] #adminPanel .ad-col:hover,html[data-design="bento"] #adminPanel .ad-col:focus-visible{background:color-mix(in srgb,var(--fg) 6%,transparent)}
+html[data-design="bento"] #adminPanel .ad-col:focus-visible{box-shadow:0 0 0 2px var(--accent)}
+html[data-design="bento"] #adminPanel .ad-col i{display:block;width:min(100%,18px);border-radius:4px 4px 0 0;background:var(--accent);opacity:.82}
+html[data-design="bento"] #adminPanel .ad-col.today i,html[data-design="bento"] #adminPanel .ad-col:hover i{opacity:1}
+html[data-design="bento"] #adminPanel .ad-xs{display:flex;gap:2px;margin:4px 0 0 28px}
+html[data-design="bento"] #adminPanel .ad-xs span{flex:1 1 0;min-width:0;overflow:visible;white-space:nowrap;font-size:10.5px;color:var(--muted);text-align:center}
+html[data-design="bento"] #adminPanel .ad-dtable{margin-top:8px;max-height:260px;overflow:auto;background:var(--card)}
+html[data-design="bento"] #adminPanel .ad-plats{display:flex;flex-wrap:wrap;gap:6px 14px;font-size:12.5px;color:var(--muted)}
+html[data-design="bento"] #adminPanel .ad-platn{display:inline-flex;align-items:center;gap:6px}
+html[data-design="bento"] #adminPanel .ad-hbars{display:flex;flex-direction:column;gap:8px;margin-top:4px}
+html[data-design="bento"] #adminPanel .ad-hrow{display:grid;grid-template-columns:auto minmax(0,11em) 1fr auto;align-items:center;gap:8px;font-size:13px}
+html[data-design="bento"] #adminPanel .ad-hname{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-weight:600;color:var(--fg);text-decoration:none}
+html[data-design="bento"] #adminPanel a.ad-hname:hover{text-decoration:underline;text-underline-offset:3px}
+html[data-design="bento"] #adminPanel .ad-hbar{height:12px;border-radius:4px;background:var(--card);overflow:hidden;outline:none}
+html[data-design="bento"] #adminPanel .ad-hbar:focus-visible{box-shadow:0 0 0 2px var(--accent)}
+html[data-design="bento"] #adminPanel .ad-hbar i{display:block;height:100%;border-radius:0 4px 4px 0;background:var(--accent)}
+html[data-design="bento"] #adminPanel .ad-hval{font-size:12px;color:var(--muted);font-variant-numeric:tabular-nums;white-space:nowrap}
+html[data-design="bento"] #adminPanel .ad-vtable{background:var(--card)}
+html[data-design="bento"] #adminPanel .ad-rank{flex:none;width:1.4em;text-align:right;font-size:12px;font-weight:700;color:var(--muted);font-variant-numeric:tabular-nums}
+html[data-design="bento"] #adminPanel .ad-vmain{flex:1 1 auto;min-width:0;display:flex;flex-direction:column}
+html[data-design="bento"] #adminPanel .ad-vmain .ad-plink{text-decoration:none;font-weight:600}
+html[data-design="bento"] #adminPanel .ad-vmain small{overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-size:11.5px;color:var(--muted)}
+html[data-design="bento"] #adminPanel .ad-vn{flex:none;font-size:12.5px;font-variant-numeric:tabular-nums}
+html[data-design="bento"] #adminPanel .ad-crow{display:grid;grid-template-columns:auto 3.6em 1fr auto;align-items:center;gap:8px;font-size:13px}
+html[data-design="bento"] #adminPanel .ad-cname{font-weight:600}
+html[data-design="bento"] #adminPanel .ad-stack{display:flex;gap:2px;height:12px;border-radius:4px;overflow:hidden;outline:none}
+html[data-design="bento"] #adminPanel .ad-stack:focus-visible{box-shadow:0 0 0 2px var(--accent)}
+html[data-design="bento"] #adminPanel .ad-stack i{flex:1 1 0;min-width:3px}
+html[data-design="bento"] #adminPanel :is(.ad-stack,.ad-legend) i.ok{background:var(--ok)}
+html[data-design="bento"] #adminPanel :is(.ad-stack,.ad-legend) i.warn{background:var(--warn)}
+html[data-design="bento"] #adminPanel :is(.ad-stack,.ad-legend) i.bad{background:var(--danger)}
+html[data-design="bento"] #adminPanel :is(.ad-stack,.ad-legend) i.off,html[data-design="bento"] #adminPanel .ad-stack i.none{background:var(--line)}
+html[data-design="bento"] #adminPanel .ad-cval{font-size:12px;color:var(--muted);white-space:nowrap;font-variant-numeric:tabular-nums}
+html[data-design="bento"] #adminPanel .ad-legend{display:flex;flex-wrap:wrap;gap:4px 12px;font-size:11.5px;color:var(--muted)}
+html[data-design="bento"] #adminPanel .ad-legend > span{display:inline-flex;align-items:center;gap:5px}
+html[data-design="bento"] #adminPanel .ad-legend i{width:10px;height:10px;border-radius:3px}
+.ad-tip{position:fixed;z-index:70;display:flex;flex-direction:column;gap:1px;max-width:260px;padding:7px 10px;border-radius:10px;background:var(--card);color:var(--fg);border:1px solid var(--line);box-shadow:var(--shadow);font-size:12px;line-height:1.45;pointer-events:none}
+.ad-tip span{color:var(--muted)}
+@media (max-width:860px){
+  html[data-design="bento"] #adminPanel .ad-stats{grid-template-columns:repeat(2,minmax(0,1fr))}
+  html[data-design="bento"] #adminPanel .ad-dash{grid-template-columns:minmax(0,1fr)}
+  html[data-design="bento"] #adminPanel .ad-seg{margin-left:0}
+  html[data-design="bento"] #adminPanel .ad-plot{height:150px}
+  html[data-design="bento"] #adminPanel .ad-hrow{grid-template-columns:auto minmax(0,7em) 1fr auto}
+}
+html[data-design="bento"] #adminPanel .ad-seg{border:0;border-radius:999px;padding:3px;background:var(--card);gap:2px}
+html[data-design="bento"] #adminPanel .ad-seg button{height:28px;padding:0 12px;border:0;border-radius:999px;color:var(--muted);font:700 12px/1 var(--font);cursor:pointer}
+html[data-design="bento"] #adminPanel .ad-seg button+button{border-left:0}
+html[data-design="bento"] #adminPanel .ad-seg button:hover:not(.active){background:var(--soft);color:var(--fg)}
+html[data-design="bento"] #adminPanel .ad-seg button.active{color:var(--accent-fg)}
+html[data-design="bento"] #adminPanel .ad-seg button:focus-visible{outline:2px solid var(--accent);outline-offset:-2px}

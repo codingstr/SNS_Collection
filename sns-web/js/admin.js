@@ -1,4 +1,4 @@
-/* ---------- 관리(관리자 전용) : 사용자 · SNS 계정 상태 · 커뮤니티 · 서버 ----------
+/* ---------- 관리(관리자 전용) : 대시보드 · 사용자 · SNS 계정 상태 · 커뮤니티 · 서버 ----------
    서버의 /api/admin(server/admin.py)을 부릅니다. 관리자가 아니면 서버가 거절하므로 화면은 탭만 숨깁니다. */
 const AD_RESET_PW = "000000"; // server/admin.py의 RESET_PW와 같은 값(안내 문구용)
 const AD_STATE = {
@@ -15,7 +15,7 @@ const AD_AUTO = {
 const AD_ACCT_NAME = { youtube: "유튜브", x: "X 수집용", instagram: "인스타 수집용", "x-search": "X 검색용", "instagram-search": "인스타 검색용" };
 
 let adTab = "users", adUsers = [], adUid = "", adDetail = null, adSel = new Set(), adAccts = [], adQueued = [], adServer = null, adComm = null, adTimer = 0, adGen = 0;
-const AD_TABS = [["users", "adTabUsers", "adUsers"], ["accts", "adTabAccts", "adAccts"], ["comm", "adTabComm", "adComm"], ["server", "adTabServer", "adServer"]];
+const AD_TABS = [["dash", "adTabDash", "adDash"], ["users", "adTabUsers", "adUsers"], ["accts", "adTabAccts", "adAccts"], ["comm", "adTabComm", "adComm"], ["server", "adTabServer", "adServer"]];
 try { const t = localStorage.getItem("snsAdminTab"); if (AD_TABS.some((x) => x[0] === t)) adTab = t; } catch (e) {}   // 마지막으로 본 탭
 
 async function adminCall(action, body, ms) {
@@ -116,7 +116,11 @@ function adPaintCommTab() {
 async function adLoad(quiet) {
   const gen = ++adGen;
   try {
-    if (adTab === "users") {
+    if (adTab === "dash") {
+      const s = await adminCall("dashboard", {}, 20000);
+      if (gen !== adGen) return;
+      adDash = s; renderAdDash();
+    } else if (adTab === "users") {
       const list = await adminCall("users");
       if (gen !== adGen) return;
       adUsers = list;
@@ -570,7 +574,149 @@ function renderAdServer() {
   box.append(el("div", { class: "ad-cards" }, [login, auto, autoCard, stats]));
 }
 
+/* ----- 대시보드 ----- */
+// server/stats.py의 dashboard. 활성 사용자 = 그날 로그인 상태로 이용한 사람, 조회 = 글 보기 창으로 연 글(한 사람은 한 글을 한 번만)
+const AD_DAILY = [["active", "활성 사용자", "명"], ["signups", "가입", "명"], ["views", "글 조회", "회"]];
+let adDash = null, adDaily = "active";
+try { const t = localStorage.getItem("snsAdminDaily"); if (AD_DAILY.some((x) => x[0] === t)) adDaily = t; } catch (e) {}
+const adPct = (r) => (r >= 0.995 ? "100%" : r > 0 && r < 0.01 ? "1% 미만" : Math.round(r * 100) + "%");
+const adMD = (d) => Number(d.slice(5, 7)) + "/" + Number(d.slice(8, 10));
+
+// 막대·칸에 마우스를 올리거나(키보드는 포커스) 누르면 뜨는 작은 설명
+let adTip = null;
+function adTipShow(target, lines) {
+  if (!adTip) { adTip = el("div", { class: "ad-tip", role: "tooltip" }); document.body.append(adTip); }
+  adTip.textContent = "";
+  lines.forEach((l, i) => adTip.append(el(i ? "span" : "b", { text: l })));
+  adTip.hidden = false;
+  const r = target.getBoundingClientRect(), w = adTip.offsetWidth, h = adTip.offsetHeight;
+  adTip.style.left = Math.max(8, Math.min(r.left + r.width / 2 - w / 2, window.innerWidth - w - 8)) + "px";
+  adTip.style.top = (r.top - h - 8 < 8 ? r.bottom + 8 : r.top - h - 8) + "px";
+}
+function adTipHide() { if (adTip) adTip.hidden = true; }
+function adTipOn(node, lines) {
+  node.addEventListener("mouseenter", () => adTipShow(node, lines()));
+  node.addEventListener("focus", () => adTipShow(node, lines()));
+  ["mouseleave", "blur"].forEach((e) => node.addEventListener(e, adTipHide));
+}
+document.addEventListener("scroll", adTipHide, true);
+
+function adStat(label, value, sub) {
+  return el("div", { class: "ad-stat" }, [el("span", { class: "ad-slabel", text: label }), el("b", { class: "ad-sval", text: String(value) }), el("span", { class: "ad-ssub", text: sub || "" })]);
+}
+
+// 최근 30일 막대(하나의 값만. 고르는 칸으로 활성 사용자·가입·조회를 바꿈)
+function adDailyCard(s) {
+  const [key, label, unit] = AD_DAILY.find((x) => x[0] === adDaily);
+  const seg = el("div", { class: "segbar ad-seg", role: "group", "aria-label": "보일 값" }, AD_DAILY.map(([k, t]) => {
+    const b = el("button", { type: "button", class: k === adDaily ? "active" : "", text: t, "aria-pressed": String(k === adDaily) });
+    b.addEventListener("click", () => { if (k === adDaily) return; adDaily = k; try { localStorage.setItem("snsAdminDaily", k); } catch (e) {} renderAdDash(); });
+    return b;
+  }));
+  const vals = s.daily.map((d) => d[key]);
+  const max = Math.max(...vals), top = Math.max(1, max <= 5 ? max : max <= 10 ? 10 : Math.ceil(max / 10) * 10);   // 눈금 맨 위: 10 단위로 올림(가운데 눈금이 정수가 되게)
+  const sum = vals.reduce((a, b) => a + b, 0);
+  const plot = el("div", { class: "ad-plot", role: "img", "aria-label": "최근 30일 날짜별 " + label + ". 표로 보려면 아래 '표로 보기'" });
+  const grid = el("div", { class: "ad-grid", "aria-hidden": "true" }, [el("span", { style: "bottom:100%", text: String(top) }), el("span", { style: "bottom:50%", text: top % 2 ? "" : String(top / 2) }), el("span", { style: "bottom:0", text: "0" })]);
+  const bars = el("div", { class: "ad-bars" });
+  s.daily.forEach((d, i) => {
+    const v = d[key], isToday = d.day === s.today;
+    const col = el("div", { class: "ad-col" + (isToday ? " today" : ""), tabindex: "0", "aria-label": d.day + " " + label + " " + v + unit });
+    col.append(el("i", { style: "height:" + (v ? Math.max(2, (v / top) * 100) : 0) + "%" }));
+    adTipOn(col, () => [d.day + (isToday ? " (오늘)" : ""), label + " " + v + unit]);
+    bars.append(col);
+  });
+  const xs = el("div", { class: "ad-xs", "aria-hidden": "true" }, s.daily.map((d, i) => el("span", { text: i % 7 === 2 || i === s.daily.length - 1 ? adMD(d.day) : "" })));
+  plot.append(grid, bars);
+  const table = el("details", { class: "ad-dlist" }, [el("summary", { text: "표로 보기" }),
+    el("div", { class: "ad-table ad-dtable" }, s.daily.slice().reverse().filter((d) => d.active || d.signups || d.views).map((d) =>
+      el("div", { class: "ad-trow" }, [el("span", { class: "ad-tcat", text: adMD(d.day) }), el("span", { class: "ad-tmeta", text: "활성 " + d.active + "명 · 가입 " + d.signups + "명 · 조회 " + d.views + "회" })])))]);
+  return el("section", { class: "ad-card ad-wide" }, [
+    el("div", { class: "ad-chead" }, [el("h3", { text: "최근 30일" }), seg]),
+    el("p", { class: "ad-csum", text: label + " 합계 " + sum + unit + (key === "active" ? " (날마다 센 수의 합)" : "") + " · 하루 최대 " + max + unit }),
+    plot, xs,
+    el("p", { class: "hint", text: { active: "활성 사용자: 그날 로그인한 상태로 사이트를 이용한 사람(하루에 한 번만 셈).", signups: "가입: 그날 새로 만든 아이디 수(지금 남아 있는 아이디만).", views: "글 조회: 글 보기 창으로 연 횟수(한 사람이 같은 글을 여러 번 열어도 한 번). 대시보드를 만들기 전 기록은 본 글 기록으로 어림한 값입니다." }[key] }),
+    table,
+  ]);
+}
+
+// 많이 추적되는 계정: 추적하는 사용자 수 ÷ 전체 사용자
+function adFollowCard(s) {
+  const card = el("section", { class: "ad-card" }, [el("h3", { text: "많이 추적되는 계정" }),
+    el("div", { class: "ad-plats" }, ["youtube", "x", "instagram"].map((p) => el("span", { class: "ad-platn", title: PLATFORM[p] + " 계정 " + s.byPlat[p] + "개" }, [el("span", { class: "mg-pi" }, [pIcon(p)]), el("span", { text: PLATFORM[p] + " " + s.byPlat[p] })])))]);
+  if (!s.follows.length) { card.append(el("p", { class: "ad-none", text: "추적 중인 계정이 없습니다." })); return card; }
+  const list = el("div", { class: "ad-hbars" });
+  s.follows.forEach((a) => {
+    const name = a.handle ? "@" + a.handle : a.channelId || a.id;
+    const url = adProfileUrl(a);
+    const nm = el(url ? "a" : "span", { class: "ad-hname", text: name });
+    if (url) { nm.href = url; nm.target = "_blank"; nm.rel = "noopener noreferrer"; }
+    const bar = el("div", { class: "ad-hbar", tabindex: "0", "aria-label": name + " 팔로우 비율 " + adPct(a.ratio) + ", " + a.users + "명" }, [el("i", { style: "width:" + Math.max(1.5, a.ratio * 100) + "%" })]);
+    adTipOn(bar, () => [name, "추적하는 사용자 " + a.users + "명 / 전체 " + s.totals.users + "명", "팔로우 비율 " + adPct(a.ratio)]);
+    list.append(el("div", { class: "ad-hrow" }, [el("span", { class: "mg-pi" }, [pIcon(a.platform)]), nm, bar, el("span", { class: "ad-hval", text: adPct(a.ratio) + " · " + a.users + "명" })]));
+  });
+  card.append(list, el("p", { class: "hint", text: "팔로우 비율 = 그 계정을 추적하는 사용자 ÷ 전체 사용자 " + s.totals.users + "명. 위 숫자는 매체별 추적 계정 수(공지 계정 제외)." }));
+  return card;
+}
+
+// 많이 조회된 글
+function adViewsCard(s) {
+  const card = el("section", { class: "ad-card" }, [el("h3", { text: "많이 조회된 글" })]);
+  if (!s.views.length) { card.append(el("p", { class: "ad-none", text: "아직 조회 기록이 없습니다." })); return card; }
+  const t = el("div", { class: "ad-table ad-vtable" });
+  s.views.forEach((v, i) => {
+    const a = el("a", { class: "ad-plink", href: v.url, target: "_blank", rel: "noopener noreferrer", text: (v.title || "").replace(/\s+/g, " ").trim() || "(제목 없음)", title: v.title || "" });
+    t.append(el("div", { class: "ad-trow" }, [el("span", { class: "ad-rank", text: String(i + 1) }), el("span", { class: "mg-pi" }, [pIcon(tabOf(v.source))]),
+      el("span", { class: "ad-vmain" }, [a, el("small", { text: v.author || "" })]), el("b", { class: "ad-vn", text: v.views + "회" })]));
+  });
+  card.append(t, el("p", { class: "hint", text: "글 보기 창으로 연 사람 수입니다. 오래돼 정리된 글은 빠집니다." }));
+  return card;
+}
+
+// 수집 상태: 매체별 지금 수집 대상 페이지의 마지막 결과
+const AD_COLL = [["ok", "정상", "ok"], ["stale", "오래됨", "warn"], ["error", "오류", "bad"], ["never", "아직 안 모음", "off"]];
+function adCollectCard(s) {
+  const card = el("section", { class: "ad-card" }, [el("h3", { text: "수집 상태" }),
+    el("div", { class: "ad-row" }, [el("span", { class: "ad-k", text: "지난 자동 수집" }), adWhen(s.lastAuto)])]);
+  ["youtube", "x", "instagram"].forEach((p) => {
+    const c = s.collector[p];
+    const stack = el("div", { class: "ad-stack", tabindex: "0", "aria-label": PLATFORM[p] + " 페이지 " + c.pages + "곳: " + AD_COLL.map(([k, t]) => t + " " + c[k]).join(", ") });
+    AD_COLL.forEach(([k, , cls]) => { if (c[k]) stack.append(el("i", { class: cls, style: "flex-grow:" + c[k] })); });
+    if (!c.pages) stack.append(el("i", { class: "none" }));
+    adTipOn(stack, () => [PLATFORM[p] + " 페이지 " + c.pages + "곳", ...AD_COLL.filter(([k]) => c[k]).map(([k, t]) => t + " " + c[k])]);
+    card.append(el("div", { class: "ad-crow" }, [el("span", { class: "mg-pi" }, [pIcon(p)]), el("span", { class: "ad-cname", text: PLATFORM[p] }), stack,
+      el("span", { class: "ad-cval", text: c.pages ? Math.round((c.ok / c.pages) * 100) + "% 정상" : "대상 없음" })]));
+  });
+  card.append(el("div", { class: "ad-legend" }, AD_COLL.map(([, t, cls]) => el("span", {}, [el("i", { class: cls }), el("span", { text: t })]))));
+  if (s.errors.length) {
+    card.append(el("details", { class: "ad-dlist" }, [el("summary", { text: "최근 오류 " + s.errors.length + "곳" }),
+      el("ul", {}, s.errors.map((e) => el("li", { text: e.url + " — " + e.error + " (" + adAgo(e.at) + ")" })))]));
+  }
+  card.append(el("p", { class: "hint", text: "지금 수집 대상인 페이지(누군가 숨기지 않았고 매체 수집을 켠 계정)의 마지막 결과입니다. 자세한 내용은 ‘SNS 계정 상태’ 탭." }));
+  return card;
+}
+
+function renderAdDash() {
+  const s = adDash, box = $("adDash");
+  if (!s) return;
+  const keepFocus = document.activeElement && box.contains(document.activeElement) && document.activeElement.closest(".ad-seg") ? adDaily : "";
+  adTipHide();
+  box.textContent = "";
+  $("adCount").textContent = "";
+  const t = s.totals;
+  box.append(el("div", { class: "ad-stats" }, [
+    adStat("전체 사용자", t.users + "명", "최근 7일 활성 " + t.active7 + "명"),
+    adStat("오늘 활성 사용자", t.activeToday + "명", t.users ? "전체의 " + adPct(t.activeToday / t.users) : ""),
+    adStat("추적 중인 SNS 계정", t.accounts + "개", "저장된 글 " + t.items + "개"),
+    adStat("글 조회", t.views + "회", "조회된 글 " + t.viewedItems + "개"),
+    adStat("처리할 신고", t.reports + "건", t.reports ? "커뮤니티 탭에서 처리" : "없음"),
+  ]));
+  box.append(el("div", { class: "ad-cards ad-dash" }, [adDailyCard(s), adFollowCard(s), adViewsCard(s), adCollectCard(s)]));
+  if (keepFocus) { const b = box.querySelector(".ad-seg .active"); if (b) b.focus({ preventScroll: true }); }
+}
+
 /* ----- 이벤트 ----- */
+$("adTabDash").addEventListener("click", () => adSetTab("dash"));
 $("adTabUsers").addEventListener("click", () => adSetTab("users"));
 $("adTabAccts").addEventListener("click", () => adSetTab("accts"));
 $("adTabComm").addEventListener("click", () => adSetTab("comm"));

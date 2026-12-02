@@ -29,6 +29,7 @@ action
   cmDelComment  {id}             커뮤니티 댓글 지우기
   cmDismiss     {post, comment}  신고 기각(글·댓글은 그대로 두고 신고만 지움)
   vacuum                         DB 파일 정리(지운 글·사진이 차지하던 공간을 돌려줌)
+  dashboard                      대시보드: 활성 사용자·가입·조회 추이, 많이 추적되는 계정(팔로우 비율), 많이 조회된 글, 수집 상태(stats.py)
 관리자 계정끼리는 비밀번호 초기화·삭제를 하지 않습니다(관리자가 모두 잠기는 일 방지). 관리자 자신의 비밀번호는 계정 메뉴에서 바꿉니다.
 """
 import json
@@ -42,6 +43,7 @@ from fastapi import APIRouter, Body
 from fastapi.responses import JSONResponse
 
 import community
+import stats
 from api_call import DAYS_OK, PLATFORMS, OpError, clean_tracked, save_tracked
 from groups import NAME_MAX, NOTICE_GID, groups_of, new_gid, normalize
 from notice import NOTICE_GROUP, NOTICE_IDS
@@ -366,6 +368,8 @@ def handle(db, me: str, act: str, p: dict):
         return {"accounts": accounts(db), "queued": collector.queue_info()["users"]}
     if act == "server":
         return server_info(db)
+    if act == "dashboard":
+        return stats.dashboard(db, STALE_MS, kv_get("lastAuto", 0) or 0)
     if act in CM_ACTS:
         if act != "community":
             log.info("관리자 %s: %s %s", me, act, {k: p.get(k) for k in ("id", "post", "comment") if k in p})

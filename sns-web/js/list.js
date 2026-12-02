@@ -294,6 +294,7 @@ async function openPost(it) {
 }
 function openItem(it) {
   markSeen(it);
+  sendView(it);   // 대시보드의 글 조회
   ytFrame = null;   // 다른 글로 넘어가면 볼륨 조절 대상도 풂(유튜브 영상이면 아래에서 다시 정함)
   if (it.source === "youtube-post" && /^https:\/\/www\.youtube\.com\/post\//.test(it.url || "")) { openPost(it); return; }
   const e = embedFor(it);

@@ -2,6 +2,7 @@
 
   POST /api/sync  {"action": "getSeen" | "putSeen" | "delSeen", "session": "...", "add": [글 ID, ...], "ids": [글 ID, ...]}
   delSeen: '모두 읽음' 되돌리기 — 본 글 기록에서 뺍니다.
+  view {"id": 글 ID}: 글 보기 창으로 연 글(관리 탭 대시보드의 조회 수, stats.py). 한 사람은 한 글을 한 번만 셉니다.
 """
 import logging
 import time
@@ -9,6 +10,7 @@ import time
 from fastapi import APIRouter, Body
 from fastapi.responses import JSONResponse
 
+import stats
 from auth import user_by_session
 from db import get_db
 
@@ -21,9 +23,26 @@ def fail(code: int, msg: str):
     return JSONResponse({"ok": False, "error": msg}, status_code=code, headers={"Cache-Control": "no-store"})
 
 
+def view(body: dict):
+    iid = body.get("id")
+    if not isinstance(iid, str) or not 0 < len(iid) <= 200:
+        return fail(400, "요청 형식이 올바르지 않습니다.")
+    try:
+        with get_db() as db:
+            user = user_by_session(db, body.get("session"))
+            if not user:
+                return fail(401, "로그인이 필요합니다.")
+            return {"ok": True, "added": stats.add_view(db, user["id"], iid)}
+    except Exception:
+        log.exception("sync 오류: view")
+        return fail(500, "서버 오류가 발생했습니다.")
+
+
 @router.post("/api/sync")
 def sync(body: dict = Body(...)):
     act = body.get("action")
+    if act == "view":
+        return view(body)
     if act not in ("getSeen", "putSeen", "delSeen"):
         return fail(400, "알 수 없는 요청입니다.")
     add = body.get("add") if act == "putSeen" else body.get("ids") if act == "delSeen" else []

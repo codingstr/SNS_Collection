@@ -12,8 +12,8 @@
 <link rel="icon" type="image/svg+xml" href="favicon.svg">
 <meta name="claude:viewport-fit-sides" content="cover">
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Noto+Sans+KR:wght@400;500;700&family=IBM+Plex+Mono:wght@400;500&display=swap">
-<link rel="stylesheet" href="style.css?v=505">
-<link rel="stylesheet" href="bento.css?v=505">
+<link rel="stylesheet" href="style.css?v=506">
+<link rel="stylesheet" href="bento.css?v=506">
 
 <!-- 로고(꼬리를 문 뱀). 한 번만 정의하고 브랜드 버튼·로그인 창·검색 매체 메뉴에서 <use href="#logo">로 씁니다.
      색은 --ouro-bg(바탕)·--ouro-fg(뱀)로 바꿀 수 있고, 없으면 테마의 --accent·--accent-fg를 씁니다. -->
@@ -254,12 +254,15 @@
     <section class="panel" id="adminPanel" hidden>
       <div class="mg-head"><h2>관리</h2><span id="adCount" class="mg-count"></span>
         <div class="ad-tabs" role="tablist" aria-label="관리 화면">
+          <button id="adTabDash" class="ad-tab" type="button" role="tab" aria-selected="false">대시보드</button>
           <button id="adTabUsers" class="ad-tab on" type="button" role="tab" aria-selected="true">사용자</button>
           <button id="adTabAccts" class="ad-tab" type="button" role="tab" aria-selected="false">SNS 계정 상태</button>
           <button id="adTabComm" class="ad-tab" type="button" role="tab" aria-selected="false">커뮤니티<span class="n"></span></button>
           <button id="adTabServer" class="ad-tab" type="button" role="tab" aria-selected="false">서버</button>
         </div>
       </div>
+      <!-- 대시보드: 숫자 요약 · 최근 30일 · 많이 추적되는 계정 · 많이 조회된 글 · 수집 상태 (js/admin.js의 renderAdDash, server/stats.py) -->
+      <div id="adDash" class="ad-view" hidden></div>
       <div id="adUsers" class="ad-view ad-users">
         <div class="ad-side">
           <input id="adFind" type="search" placeholder="아이디 찾기" aria-label="사용자 아이디 찾기" autocomplete="off">
@@ -296,15 +299,15 @@
   </main>
 </div>
 
-<script src="js/core.js?v=505"></script>
-<script src="js/bridge.js?v=505"></script>
-<script src="js/store.js?v=505"></script>
-<script src="js/list.js?v=505"></script>
-<script src="js/stories.js?v=505"></script>
-<script src="js/tracking.js?v=505"></script>
-<script src="js/manage.js?v=505"></script>
-<script src="js/admin.js?v=505"></script>
-<script src="js/community.js?v=505"></script>
-<script src="js/account.js?v=505"></script>
-<script src="js/ui.js?v=505"></script>
+<script src="js/core.js?v=506"></script>
+<script src="js/bridge.js?v=506"></script>
+<script src="js/store.js?v=506"></script>
+<script src="js/list.js?v=506"></script>
+<script src="js/stories.js?v=506"></script>
+<script src="js/tracking.js?v=506"></script>
+<script src="js/manage.js?v=506"></script>
+<script src="js/admin.js?v=506"></script>
+<script src="js/community.js?v=506"></script>
+<script src="js/account.js?v=506"></script>
+<script src="js/ui.js?v=506"></script>
 

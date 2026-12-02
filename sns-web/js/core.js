@@ -74,7 +74,7 @@ async function copyText(s) {
 
 const LABELS = { people: "사람별", youtube: "유튜브", x: "X", instagram: "인스타" };
 /* 오른쪽 "현재 작업" 카드 아래 표시되는 정보 — 여기서 바꾸면 됩니다 */
-const WEB_VERSION = "v505";
+const WEB_VERSION = "v506";
 // 브라우저가 예전 index.html(예전 ?v=)을 쓰고 있으면 화면 뼈대와 새 JS가 짝이 안 맞아 일부 화면이 빕니다.
 // 이 파일이 예전 버전 주소로 불렸으면 한 번만 새로고침해서 새 index.html을 받습니다(같은 버전으로는 다시 하지 않음).
 (() => {
@@ -152,6 +152,16 @@ function markSeen(it) {
   if (typeof queueSeen === "function") queueSeen(it.id); // 로그인 상태면 다른 기기에도 반영
   document.querySelectorAll(".card").forEach((c) => { if (c._item && c._item.id === it.id) c.classList.add("seen"); });
   if (typeof renderStories === "function") renderStories(); // 그룹 줄의 '안 읽은 글' 빨간 점
+}
+// 글 조회 알리기(관리 탭 대시보드의 조회 수, server/stats.py): 글 보기 창으로 연 글만. '모두 읽음'은 조회가 아님.
+// 한 사람은 한 글을 한 번만 세므로 이 탭에서 이미 보낸 글은 다시 보내지 않습니다.
+const viewSent = new Set();
+function sendView(it) {
+  if (!sess || !it || !it.id || typeof sapi !== "function") return;
+  const k = sess + "|" + it.id;
+  if (viewSent.has(k)) return;
+  viewSent.add(k);
+  sapi("view", { id: it.id }).catch(() => viewSent.delete(k));
 }
 // 여러 글을 한꺼번에 읽음으로(그룹 줄에서 '모두 읽음'). 새로 읽음 처리한 글 ID 목록을 돌려줍니다(되돌리기에 씀).
 function markSeenMany(ids) {

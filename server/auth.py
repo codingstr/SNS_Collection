@@ -21,6 +21,7 @@ import time
 from fastapi import APIRouter, Body, Request
 from fastapi.responses import JSONResponse
 
+import stats
 from db import delete_user, get_db
 
 router = APIRouter()
@@ -71,11 +72,14 @@ def who(user) -> dict:
 def user_by_session(db, sess):
     if not isinstance(sess, str) or not 20 <= len(sess) <= 200:
         return None
-    return db.execute(
+    user = db.execute(
         """SELECT u.* FROM sessions s JOIN users u ON u.id = s.user_id
            WHERE s.hash = ? AND s.expires_at > ? AND s.sv = u.sv""",
         (sha(sess), now_ms()),
     ).fetchone()
+    if user:
+        stats.touch(db, user["id"])   # 대시보드의 일별 활성 사용자(하루 한 번만 적음)
+    return user
 
 
 def rl_blocked(db, key: str, limit) -> bool:

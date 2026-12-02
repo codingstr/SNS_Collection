@@ -202,7 +202,25 @@ REPORTS_INDEXES = (
     "CREATE INDEX IF NOT EXISTS cm_reports_comment ON cm_reports(comment_id)",
 )
 SCHEMA += REPORTS_TABLE.format(name="cm_reports") + ";\n"
-SCHEMA_VERSION = 11   # PRAGMA user_version. 한 번만 하면 되는 변환은 이 번호로 건너뜁니다.
+# 관리 탭 '대시보드'용 기록(stats.py). 사용자·글을 지우면 같이 지워집니다.
+SCHEMA += """
+-- 사용자별 활동한 날: 그날 로그인 상태로 서버를 한 번이라도 부름(하루 한 줄). 일별 활성 사용자
+CREATE TABLE IF NOT EXISTS user_days (
+  day         TEXT NOT NULL,               -- 날짜 'YYYY-MM-DD'(서버 PC 시간대)
+  user_id     TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  PRIMARY KEY (day, user_id)
+) WITHOUT ROWID;
+CREATE INDEX IF NOT EXISTS user_days_user ON user_days(user_id);
+-- 글 조회: 사용자가 글 보기 창으로 연 글. 한 사람은 한 글을 한 번만 셈. 본 글 기록(seen)과 따로 둠('모두 읽음'은 조회가 아님)
+CREATE TABLE IF NOT EXISTS item_views (
+  item_id     TEXT NOT NULL REFERENCES items(id) ON DELETE CASCADE,
+  user_id     TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  at          INTEGER NOT NULL,            -- 처음 연 시각(밀리초)
+  PRIMARY KEY (item_id, user_id)
+) WITHOUT ROWID;
+CREATE INDEX IF NOT EXISTS item_views_user ON item_views(user_id);
+"""
+SCHEMA_VERSION = 12   # PRAGMA user_version. 한 번만 하면 되는 변환은 이 번호로 건너뜁니다.
 
 
 @contextmanager
@@ -331,6 +349,20 @@ def migrate_v11(db):
                       WHERE comment_id = 0 OR comment_id IN (SELECT id FROM cm_comments)""")
         db.execute("DROP TABLE cm_reports")
         db.execute("ALTER TABLE cm_reports_v11 RENAME TO cm_reports")
+
+
+def migrate_v12(db):
+    """대시보드 기록을 지금 있는 데이터로 채웁니다(앞으로는 stats.py가 그때그때 적음).
+    - 활동한 날: 가입한 날 · 본 글 기록 · 커뮤니티 글·댓글을 쓴 날
+    - 글 조회: 본 글 기록 중 한 번에 보낸 묶음이 작은 것(3개 이하)만. 화면은 본 글을 8초 모아 보내므로 글을 하나씩 연 기록은 작은 묶음이고,
+      '모두 읽음'이나 다른 기기 기록 합치기는 큰 묶음입니다(어림값)."""
+    day = "date({} / 1000, 'unixepoch', 'localtime')"
+    for table, col, who in (("users", "created_at", "id"), ("seen", "at", "user_id"), ("cm_posts", "created_at", "author"), ("cm_comments", "created_at", "author")):
+        db.execute(f"""INSERT OR IGNORE INTO user_days(day, user_id)
+                       SELECT {day.format(col)}, {who} FROM {table} WHERE {col} > 0 AND {who} != ? AND {who} IN (SELECT id FROM users)""", (GHOST_ID,))
+    db.execute("""INSERT OR IGNORE INTO item_views(item_id, user_id, at)
+                  SELECT s.item_id, s.user_id, s.at FROM seen s JOIN items i ON i.id = s.item_id
+                  WHERE (SELECT COUNT(*) FROM seen b WHERE b.user_id = s.user_id AND b.at = s.at) <= 3""")
 
 
 def init_db():
@@ -463,6 +495,8 @@ def init_db():
             db.execute("DELETE FROM cm_seen WHERE scope = 'notif'")
         if ver < 11:
             migrate_v11(db)
+        if ver < 12:
+            migrate_v12(db)
         for sql in REPORTS_INDEXES:
             db.execute(sql)
         if ver < SCHEMA_VERSION:
