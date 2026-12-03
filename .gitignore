@@ -16,6 +16,7 @@ __pycache__/
 
 # ---- 로컬 테스트용 폴더·개인 설정 ----
 notForGithub*/
+notForUse*/
 .env
 .vscode/
 .idea/
