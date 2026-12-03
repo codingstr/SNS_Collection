@@ -1,12 +1,6 @@
-"""관리자 계정 정하기 (서버 PC에서만). 웹 가입으로는 관리자를 만들 수 없습니다.
+"""관리자 계정 지정 (서버 PC에서 admin_setup.bat으로 실행)
 
-  admin_setup.bat                     아이디·비밀번호를 물어보고 관리자로 만듦(이미 있는 아이디면 관리자로 바꿈)
-  admin_setup.bat <아이디>             그 아이디를 관리자로(없으면 비밀번호를 물어보고 새로 만듦)
-  admin_setup.bat <아이디> --password <비밀번호>   비밀번호까지 한 번에(이미 있는 아이디면 비밀번호도 바꿈)
-  admin_setup.bat <아이디> --revoke    관리자에서 일반 사용자로
-  admin_setup.bat --list              관리자 목록
-
-서버가 켜져 있어도 됩니다(같은 DB 파일을 씁니다). 비밀번호를 바꾸면 그 아이디의 다른 기기 로그인은 풀립니다.
+  admin_setup.bat [아이디] [--password 비밀번호] [--revoke] [--list]
 """
 import getpass
 import secrets
@@ -18,6 +12,7 @@ from db import get_db, init_db
 
 
 def ask_pw() -> str:
+    """비밀번호 두 번 입력받기"""
     while True:
         a = getpass.getpass("비밀번호(6자 이상, 화면에 안 보임): ")
         if len(a) < 6:

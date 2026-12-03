@@ -1,25 +1,23 @@
-// X(트위터): 타임라인·프로필·검색 화면에 보이는 게시물을 수집합니다. 광고는 제외합니다.
+// X: 타임라인·프로필·검색 화면의 게시물 수집 (광고 제외)
 (function () {
   const { start, clip, clipLines, fmtCount } = SNS;
 
-  // 글 본문(원문). X가 화면에 자동 번역을 띄워도, 화면 프로그램(React)이 들고 있는 글 데이터에는 원문이 그대로 있습니다.
-  // 글 칸(article)에서 위쪽으로 올라가며 글 번호가 같은 글 데이터를 찾아, 원문을 화면에 보이는 모양(줄바꿈·이모지·전체 주소)으로 만듭니다.
-  // 못 찾으면 "" → 화면 글자로 대신합니다.
+  // 원문 본문: 자동 번역과 상관없이 React 글 데이터에서 찾음 (못 찾으면 "")
   function originalText(art, id) {
     const unesc = (s) => s.replace(/&lt;/g, "<").replace(/&gt;/g, ">").replace(/&amp;/g, "&");
-    // 짧게 줄인 주소(t.co)를 원래 주소로, 사진·영상 주소는 본문에서 뺌
+    // t.co → 원래 주소, 미디어 주소 제거
     const fixUrls = (s, ent) => {
       ((ent && ent.urls) || []).forEach((u) => { if (u && u.url) s = s.split(u.url).join(u.expanded_url || u.display_url || u.url); });
       ((ent && ent.media) || []).forEach((m) => { if (m && m.url) s = s.split(m.url).join(""); });
       return s;
     };
     const fromLegacy = (lg, note) => {
-      // 긴 글(note_tweet)은 전체 본문이 따로 있음
+      // 긴 글
       const nt = note && (note.note_tweet_results ? note.note_tweet_results.result : note);
       if (nt && typeof nt.text === "string" && nt.text) return unesc(fixUrls(nt.text, nt.entity_set || nt.entities));
       let s = lg.full_text;
       const r = lg.display_text_range;
-      if (Array.isArray(r) && r.length === 2) s = Array.from(s).slice(r[0], r[1]).join("");   // 앞의 @답장 대상·뒤의 사진 주소 빼기(글자 단위)
+      if (Array.isArray(r) && r.length === 2) s = Array.from(s).slice(r[0], r[1]).join("");   // 답장 대상·미디어 주소 빼기
       return unesc(fixUrls(s, lg.entities));
     };
     const look = (o, d) => {
@@ -43,7 +41,7 @@
     } catch (e) { /* 못 찾음 */ }
     return "";
   }
-  // 화면에 보이는 본문 글자(원문을 못 찾았을 때). 이모지는 그림(img)이라 그 대체 글자(alt)로, 줄바꿈은 살림
+  // 화면 본문 글자 (이모지는 alt)
   function screenText(el) {
     if (!el) return "";
     let s = "";
@@ -58,6 +56,7 @@
     return s;
   }
 
+  // 화면의 게시물 목록
   function scan() {
     const out = [];
     document.querySelectorAll('article[data-testid="tweet"]').forEach((art) => {
@@ -69,7 +68,7 @@
       const m = /^\/([^/]+)\/status\/(\d+)/.exec(link.getAttribute("href") || "");
       if (!m) return;
 
-      // 본문: 원문(자동 번역 전)을 먼저, 못 찾으면 화면 글자. 줄바꿈은 살림(서버는 300자까지 저장)
+      // 원문 우선, 없으면 화면 글자
       const textEl = art.querySelector('[data-testid="tweetText"]');
       const text = clipLines(originalText(art, m[2]) || screenText(textEl), 300);
 
@@ -85,7 +84,7 @@
       const video = art.querySelector("video");
       const thumb = (photo && photo.src) || (video && video.poster) || "";
 
-      // "고정됨", "~님이 리포스트함" 같은 표시가 붙은 글은 날짜 순서에서 벗어나 있을 수 있습니다.
+      // 고정·리포스트는 날짜 순서에서 벗어남
       const orderBroken = !!art.querySelector('[data-testid="socialContext"]');
 
       out.push({
@@ -105,14 +104,14 @@
   function login() {
     if (document.querySelector('[data-testid="SideNav_AccountSwitcher_Button"], [data-testid="AppTabBar_Profile_Link"]')) return true;
     if (location.pathname.startsWith("/i/flow/login") || location.pathname.startsWith("/login")) return false;
-    // 로그아웃 상태의 첫 화면("지금 일어나고 있는 일"): 가입/로그인 버튼, 아이디 입력칸, 소셜 로그인 버튼이 보임
+    // 로그아웃 첫 화면
     if (document.querySelector('a[href="/login"], a[href="/i/flow/signup"], [data-testid="loginButton"], [data-testid="signupButton"], [data-testid="google_sign_in_container"], input[autocomplete="username"]')) return false;
     if (/전화번호로 계속하기|Google로 계속하기|Continue with Google|Sign in with Google/.test((document.body && document.body.innerText) || "")) return false;
     return null;
   }
 
 
-  // 사진 주소를 못 읽은 계정은 그 계정 프로필 페이지의 대표 이미지(og:image)에서 보충합니다.
+  // 사진 없는 결과는 og:image로 보충
   async function fillAvatars(list) {
     await Promise.all(list.filter((r) => !r.avatar && r.handle).map(async (r) => {
       try {
@@ -126,8 +125,7 @@
     return list;
   }
 
-  // 사람 검색 결과 칸(UserCell)에는 팔로워 수가 화면에 안 보이므로, 그 칸을 그린 화면 프로그램(React)이 들고 있는 계정 정보에서 찾습니다.
-  // 칸에서 위쪽으로 올라가며 속성을 살펴, 아이디가 같은 계정의 followers_count를 돌려줍니다. 못 찾으면 -1
+  // 검색 결과 칸의 팔로워 수 (React 데이터에서, 없으면 -1)
   function followersOf(cell, handle) {
     const want = String(handle).toLowerCase();
     const nameOf = (o) => o.screen_name || (o.core && o.core.screen_name) || (o.legacy && o.legacy.screen_name) || "";
@@ -147,22 +145,22 @@
       const key = Object.keys(cell).find((k) => k.startsWith("__reactFiber$") || k.startsWith("__reactInternalInstance$"));
       let f = key && cell[key];
       for (let i = 0; f && i < 40; i++, f = f.return) {
-        const r = look(f.memoizedProps, 0, i < 12);   // 아이디가 안 적힌 계정 정보는 칸 가까이에서만 믿음
+        const r = look(f.memoizedProps, 0, i < 12);   // 아이디 없는 정보는 가까운 것만
         if (r >= 0) return r;
       }
     } catch (e) { /* 못 찾음 */ }
     return -1;
   }
 
-  // 이름으로 계정 검색(사람 검색 결과 화면에서 읽음). 옆의 "추천 계정" 칸은 제외하고 가운데 결과 칸만 읽습니다.
+  // 계정 검색 (가운데 결과 칸만)
   async function search() {
     const cells = () => document.querySelectorAll('[data-testid="primaryColumn"] [data-testid="UserCell"]');
     for (let i = 0; i < 40; i++) {
       if (cells().length) break;
       await new Promise((r) => setTimeout(r, 250));
     }
-    await new Promise((r) => setTimeout(r, 300)); // 결과가 더 불러와질 시간
-    for (let i = 0; i < 12; i++) { // 프로필 사진이 채워질 때까지 잠시 기다림
+    await new Promise((r) => setTimeout(r, 300));
+    for (let i = 0; i < 12; i++) { // 프로필 사진 대기
       const cs = Array.from(cells());
       if (cs.length && cs.every((c) => c.querySelector('img[src*="profile_images"]'))) break;
       await new Promise((r) => setTimeout(r, 250));

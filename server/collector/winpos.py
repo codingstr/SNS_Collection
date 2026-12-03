@@ -1,11 +1,4 @@
-"""수집용 크롬 창을 서버 PC 화면에 8분할로 놓고(grid), 다른 창들 뒤로 보냅니다(윈도우 전용).
-
-서버 PC로 다른 작업을 하는 중에 수집 창이 앞으로 튀어나와 입력을 가로채지 않게 합니다.
-- 창이 뜨기 전 크롬 창 목록과 '지금 쓰던 창'을 기억해 두고(snapshot),
-- 새로 뜬 크롬 창만 찾아 구석으로 옮긴 뒤 맨 뒤로 보내고, 쓰던 창에 다시 포커스를 돌려줍니다(tuck).
-가려진 창도 계속 그려지도록 크롬은 --disable-backgrounding-occluded-windows 등으로 띄우므로 수집에는 영향이 없습니다.
-윈도우가 아니거나 무엇이든 실패하면 아무것도 하지 않습니다(수집은 그대로 진행).
-"""
+"""수집용 크롬 창 배치 (8분할, 맨 뒤로 보내기). 윈도우 전용, 실패하면 아무것도 안 함"""
 import logging
 import sys
 import time
@@ -45,11 +38,10 @@ if WIN:
 
 HWND_BOTTOM = 1
 SWP_NOSIZE, SWP_NOMOVE, SWP_NOACTIVATE, SWP_NOOWNERZORDER = 0x0001, 0x0002, 0x0010, 0x0200
-# 8분할: 주 모니터 작업 영역(작업 표시줄 뺀 곳)을 가로 4 × 세로 2칸으로 나눕니다(세로 모니터면 2 × 4).
+# 작업 영역을 4×2칸으로 (세로 모니터면 2×4)
 GRID_COLS, GRID_ROWS = 4, 2
-# 창이 작아도 페이지는 예전 창(1000×800)만큼 넓게 보도록, 크롬 화면 배율을 낮춰 띄웁니다(--force-device-scale-factor).
-# X·인스타는 화면 높이만큼씩 스크롤하며 모으고 폭이 좁으면 모바일처럼 배치가 바뀌므로, 페이지가 보는 크기는 줄이지 않습니다.
-PAGE_W, PAGE_H = 1000, 890        # 페이지 폭 1000 · 높이 800 + 크롬 위쪽 막대(탭·주소창) 약 90
+# 페이지는 1000×800을 보도록 크롬 배율을 낮춤
+PAGE_W, PAGE_H = 1000, 890        # 크롬 위쪽 막대 약 90 포함
 SCALE_MIN = 0.5
 SPI_GETWORKAREA = 0x0030
 GW_OWNER = 4
@@ -57,7 +49,7 @@ MARGIN = 8
 
 
 def _chrome_windows() -> set:
-    """화면에 보이는 크롬 브라우저 창(맨 위 창) 목록."""
+    """보이는 크롬 창 목록"""
     out = set()
 
     def cb(h, _):
@@ -76,6 +68,7 @@ def _chrome_windows() -> set:
 
 
 def _work_area():
+    """작업 영역 (작업 표시줄 제외)"""
     r = wintypes.RECT()
     if _u.SystemParametersInfoW(SPI_GETWORKAREA, 0, ctypes.byref(r), 0):
         return r.left, r.top, r.right, r.bottom
@@ -83,18 +76,17 @@ def _work_area():
 
 
 def _phys_ratio() -> float:
-    """윈도우 화면 배율(125%면 1.25). 이 프로그램이 받는 좌표(배율 적용 전)를 실제 화면 픽셀로 바꿀 때 씁니다."""
+    """윈도우 화면 배율"""
     hdc = _u.GetDC(None)
     try:
-        desk, horz = _g.GetDeviceCaps(hdc, 118), _g.GetDeviceCaps(hdc, 8)   # DESKTOPHORZRES(실제), HORZRES(이 프로그램 기준)
+        desk, horz = _g.GetDeviceCaps(hdc, 118), _g.GetDeviceCaps(hdc, 8)
     finally:
         _u.ReleaseDC(None, hdc)
     return desk / horz if desk > 0 and horz > 0 else 1.0
 
 
 def grid():
-    """8분할 배치: {"scale": 크롬 화면 배율, "cells": [(x, y, w, h) 크롬 좌표 8칸]} 또는 None(윈도우가 아니거나 실패).
-    크롬은 --force-device-scale-factor로 띄우면 화면 좌표도 그 배율 기준(실제 픽셀 ÷ 배율)으로 쓰므로 그렇게 바꿔 돌려줍니다."""
+    """8분할 배치 {scale, cells} 또는 None"""
     if not WIN:
         return None
     try:
@@ -106,7 +98,7 @@ def grid():
         w, h = right - left, bottom - top
         cols, rows = (GRID_COLS, GRID_ROWS) if w >= h else (GRID_ROWS, GRID_COLS)
         tw, th = w // cols, h // rows
-        # 칸이 넉넉하면 평소 배율 그대로(더 키우지 않음), 좁으면 페이지가 1000×800을 보도록 줄임
+        # 좁으면 배율을 낮춤
         s = round(max(SCALE_MIN, min(ratio, tw / PAGE_W, th / PAGE_H)), 3)
         cells = [(round((left + c * tw) / s), round((top + r * th) / s), int(tw / s), int(th / s))
                  for r in range(rows) for c in range(cols)]
@@ -117,7 +109,7 @@ def grid():
 
 
 def corner_args(width: int, height: int) -> list:
-    """크롬을 처음부터 오른쪽 아래 구석에 띄우는 실행 옵션."""
+    """오른쪽 아래 구석에 띄우는 옵션"""
     if not WIN:
         return []
     try:
@@ -131,7 +123,7 @@ def corner_args(width: int, height: int) -> list:
 
 
 def snapshot():
-    """창을 띄우기 직전에 부릅니다: 이미 있던 크롬 창들과 지금 쓰던 창."""
+    """창 띄우기 직전 상태 (기존 크롬 창, 쓰던 창)"""
     if not WIN:
         return None
     try:
@@ -141,7 +133,7 @@ def snapshot():
 
 
 def _give_back_focus(hwnd: int, prev: int):
-    """수집 창이 포커스를 가져갔으면, 쓰던 창에 돌려줍니다."""
+    """쓰던 창에 포커스 돌려주기"""
     if not prev or prev == hwnd or not _u.IsWindow(prev):
         return
     if int(_u.GetForegroundWindow() or 0) != hwnd:
@@ -157,6 +149,7 @@ def _give_back_focus(hwnd: int, prev: int):
 
 
 def _place(hwnd: int, prev: int, move: bool = True):
+    """창을 맨 뒤로 (move면 구석으로)"""
     r = wintypes.RECT()
     wa = _work_area() if move else None
     if wa and _u.GetWindowRect(hwnd, ctypes.byref(r)):
@@ -170,8 +163,7 @@ def _place(hwnd: int, prev: int, move: bool = True):
 
 
 def tuck(snap, wait: float = 3.0, move: bool = True):
-    """snapshot 뒤에 새로 뜬 크롬 창을 구석·맨 뒤로 보내고 포커스를 돌려줍니다.
-    move=False: 자리는 옮기지 않고 맨 뒤로만(8분할 칸에 놓는 건 수집기가 크롬에 직접 시킴)."""
+    """새로 뜬 크롬 창을 뒤로 보내고 포커스 돌려주기"""
     if not WIN or not snap:
         return
     try:
@@ -185,7 +177,7 @@ def tuck(snap, wait: float = 3.0, move: bool = True):
         for hwnd in new:
             _place(hwnd, prev, move)
         if new:
-            # 창이 다 뜬 직후 크롬이 한 번 더 앞으로 나오는 경우가 있어 잠시 뒤 한 번 더 확인합니다.
+            # 크롬이 한 번 더 앞으로 나오는 경우 대비
             time.sleep(0.4)
             for hwnd in new:
                 if _u.IsWindow(hwnd):

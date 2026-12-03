@@ -1,19 +1,8 @@
-"""추적 계정과 그룹(user_state.tracked · user_state.groups).
+"""추적 계정(user_state.tracked)과 그룹(user_state.groups) 검사·정리
 
-계정(tracked)과 그룹(groups)을 따로 저장합니다.
-- 계정: [{id, platform, handle, channelId?, resolveUrl?, days?, solo?, hidden?, ytOff?}]
-    days  가져올 기간. 계정마다 하나(그 계정이 든 모든 그룹에서 같음)
-    solo  그룹에 들지 않은 계정의 숨김 값 {hidden?: true, ytOff?: [...]}. 그룹에 들면 지웁니다
-    hidden·ytOff  수집 기준 값. 서버가 그룹·solo에서 계산해 적어 둡니다(화면이 보낸 값은 쓰지 않음).
-                  수집기·관리 탭·로그인 때 수집은 이 두 값만 봅니다.
-                  hidden: 어느 곳(그룹·그룹 없음)에서도 보이지 않음 → 모으지 않음
-                  ytOff:  보이는 모든 곳에서 끈 유튜브 종류 → 그 탭은 모으지 않음(한 곳이라도 켰으면 모음)
-- 그룹: [{id, name, members: [{id, hidden?: true, ytOff?: [...]}]}]
-    같은 계정이라도 숨김(hidden)·유튜브 종류 숨김(ytOff)은 그룹마다 따로입니다.
-    그룹의 모든 계정이 숨김이면 '숨긴 그룹'입니다(홈에 안 나옴).
-    id는 바뀌지 않는 값(g + 영숫자)이라 그룹 이름을 바꿔도 즐겨찾기·커뮤니티 기록이 그대로입니다.
-- 공지 그룹: {id: "notice", name: "공지", nmode, ntop?, members: 공지 계정 3개}. 늘 맨 앞에 있고 지울 수 없음.
-    nmode가 off(완전 숨김)면 멤버가 모두 숨김(수집 안 함)입니다.
+계정: {id, platform, handle, channelId?, resolveUrl?, days?, solo?, hidden?, ytOff?}
+그룹: {id, name, members: [{id, hidden?, ytOff?}]}  (맨 앞은 공지 그룹)
+hidden·ytOff는 서버가 그룹 설정으로 계산하는 수집 기준 값.
 """
 import re
 import secrets
@@ -21,8 +10,8 @@ import secrets
 from notice import NOTICE_ACCTS, NOTICE_DAYS, NOTICE_GROUP, NOTICE_IDS, NOTICE_MODES, OLD_NOTICE_IDS, with_notice
 
 PLATFORMS = ("youtube", "x", "instagram")
-YT_KINDS = ("video", "short", "post")   # 유튜브 채널의 일반 영상 / 쇼츠 / 게시물 탭
-MAX_TRACKED = 30                         # 공지 계정은 세지 않음
+YT_KINDS = ("video", "short", "post")   # 일반 영상 / 쇼츠 / 게시물
+MAX_TRACKED = 30                         # 공지 계정 제외
 MAX_GROUPS = 40
 NAME_MAX = 30
 DAYS_OK = (7, 14, 30, 60)
@@ -34,6 +23,7 @@ RESOLVE_OK = re.compile(r"^https://www\.youtube\.com/(c|user)/[^/?#]+$")
 
 
 def new_gid(taken=()) -> str:
+    """새 그룹 ID"""
     while True:
         g = "g" + secrets.token_hex(4)
         if g not in taken:
@@ -41,7 +31,7 @@ def new_gid(taken=()) -> str:
 
 
 def flags(m, platform: str = "youtube") -> dict:
-    """숨김 값 정리: {hidden: True} / {ytOff: [...]} / {}. 유튜브 종류를 셋 다 끄면 숨김과 같습니다."""
+    """숨김 값 정리 ({hidden} / {ytOff} / {})"""
     if not isinstance(m, dict):
         return {}
     if m.get("hidden") is True:
@@ -53,21 +43,21 @@ def flags(m, platform: str = "youtube") -> dict:
 
 
 def clean_accounts(lst: list, legacy: bool = False) -> list:
-    """계정 목록 검사(이상한 값은 버림). legacy: 예전 형식(계정에 hidden·ytOff를 직접 적던 때) → 그 값을 solo로 옮김."""
+    """계정 목록 검사. legacy면 예전 숨김 값을 solo로 옮김"""
     out, n, have = [], 0, set()
     notice = {a["id"]: a for a in NOTICE_ACCTS}
     for t in lst[:200]:
         if not isinstance(t, dict) or t.get("platform") not in PLATFORMS:
             continue
         tid = t.get("id")
-        if not isinstance(tid, str) or len(tid) > 200 or tid in have or tid in OLD_NOTICE_IDS:   # 예전 임시 공지 계정은 버림
+        if not isinstance(tid, str) or len(tid) > 200 or tid in have or tid in OLD_NOTICE_IDS:   # 예전 임시 공지 계정 제거
             continue
         have.add(tid)
         if tid in notice:
-            out.append(dict(notice[tid]))   # 공지 계정: 계정 정보·기간 고정(아래에서 NOTICE_DAYS)
+            out.append(dict(notice[tid]))
             continue
         if t.get("kind") == "feed" or n >= MAX_TRACKED:
-            continue  # "내 피드"는 서버 방식에서 지원하지 않습니다(서버 테스트 계정의 피드가 되기 때문)
+            continue  # 내 피드는 미지원
         handle = t.get("handle")
         if not (isinstance(handle, str) and (handle == "" or HANDLE_OK.match(handle))):
             continue
@@ -83,11 +73,12 @@ def clean_accounts(lst: list, legacy: bool = False) -> list:
         if t.get("days") in DAYS_OK:
             c["days"] = t["days"]
         out.append(c)
-    # 공지 계정은 늘 들어 있고(없으면 맨 앞에 넣음), 가져올 기간은 1개월 고정
+    # 공지 계정은 항상 포함, 기간 1개월 고정
     return [({**t, "days": NOTICE_DAYS} if t["id"] in NOTICE_IDS else t) for t in with_notice(out)]
 
 
 def notice_group(src=None) -> dict:
+    """공지 그룹 기본값 + 저장된 보기 방식"""
     g = {"id": NOTICE_GID, "name": NOTICE_GROUP, "nmode": "off"}
     if isinstance(src, dict):
         if src.get("nmode") in NOTICE_MODES:
@@ -98,7 +89,7 @@ def notice_group(src=None) -> dict:
 
 
 def clean_groups(raw, accounts: list) -> list:
-    """그룹 목록 검사. 없는 계정·빈 그룹은 버리고, 같은 이름의 그룹은 하나로 합칩니다. 공지 그룹은 늘 맨 앞."""
+    """그룹 목록 검사 (빈 그룹 제거, 같은 이름 합치기, 공지 그룹 맨 앞)"""
     plat = {t["id"]: t["platform"] for t in accounts}
     out, by_name, taken, notice = [], {}, {NOTICE_GID}, None
     for g in raw[:MAX_GROUPS * 2] if isinstance(raw, list) else []:
@@ -108,7 +99,7 @@ def clean_groups(raw, accounts: list) -> list:
             notice = notice or notice_group(g)
             continue
         name = g["name"].strip()[:NAME_MAX] if isinstance(g.get("name"), str) else ""
-        if not name or name == NOTICE_GROUP:   # '공지'는 공지 계정 전용
+        if not name or name == NOTICE_GROUP:
             continue
         mems, seen = [], set()
         for m in g.get("members") if isinstance(g.get("members"), list) else []:
@@ -137,8 +128,7 @@ def clean_groups(raw, accounts: list) -> list:
 
 
 def groups_from_legacy(lst) -> list:
-    """예전 형식(계정마다 group/groups·hidden·ytOff·공지 계정의 nmode)에서 그룹 목록을 만듭니다.
-    계정의 숨김 값은 그 계정이 든 모든 그룹에 똑같이 옮기므로, 바꾼 뒤에도 화면은 그대로입니다."""
+    """예전 형식(계정마다 group 값)에서 그룹 목록 만들기"""
     groups, by_name, notice = [], {}, None
     for t in lst if isinstance(lst, list) else []:
         if not isinstance(t, dict) or not isinstance(t.get("id"), str):
@@ -161,11 +151,12 @@ def groups_from_legacy(lst) -> list:
 
 
 def has_legacy_groups(lst) -> bool:
+    """예전 형식 그룹 값이 있는지"""
     return isinstance(lst, list) and any(isinstance(t, dict) and (t.get("group") or t.get("groups") or t.get("nmode")) for t in lst)
 
 
 def apply_effective(accounts: list, groups: list) -> list:
-    """수집 기준 값(hidden·ytOff)을 계정에 적습니다. 그룹에 든 계정은 solo를 지웁니다."""
+    """그룹 설정으로 계정별 수집 기준 값(hidden·ytOff) 계산"""
     ms = {}
     for g in groups:
         for m in g["members"]:
@@ -191,10 +182,7 @@ def apply_effective(accounts: list, groups: list) -> list:
 
 
 def normalize(tracked_raw, groups_raw=None, old_groups=None) -> tuple:
-    """화면·관리 탭·DB 변환이 보낸 값을 검사해 (계정, 그룹)으로 돌려줍니다.
-    groups_raw가 없으면: 저장된 그룹(old_groups)이 있으면 그것을 그대로 쓰고(예전 화면이 보낸 계정의 그룹 값은 무시),
-    저장된 그룹도 없을 때(DB 변환)만 계정에 적힌 예전 그룹 값으로 만듭니다.
-    (예전 화면의 계정 목록에는 서버가 보낸 계정만 있어 그룹 값이 거의 비어 있으므로, 그것으로 다시 만들면 다른 그룹이 모두 없어짐)"""
+    """저장 전 계정·그룹 검사 → (계정, 그룹)"""
     legacy = groups_raw is None and old_groups is None and has_legacy_groups(tracked_raw)
     accounts = clean_accounts(tracked_raw, legacy=legacy)
     if groups_raw is None:
@@ -204,5 +192,5 @@ def normalize(tracked_raw, groups_raw=None, old_groups=None) -> tuple:
 
 
 def groups_of(groups: list, tid: str) -> list:
-    """계정이 든 그룹 이름들(공지 그룹 포함)."""
+    """계정이 든 그룹 이름들"""
     return [g["name"] for g in groups if any(m["id"] == tid for m in g["members"])]

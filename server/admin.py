@@ -1,36 +1,7 @@
-"""/api/admin : 관리자 전용(웹의 '관리' 탭). 관리자 계정은 server\\admin_setup.bat으로만 정합니다(가입으로는 못 만듦).
+"""/api/admin: 관리자 전용 (관리 탭)
 
-  POST /api/admin  {"session": "...", "action": "...", ...}
-  성공: {"ok": true, "result": ...}   실패: {"ok": false, "error": "메시지"}
-
-action
-  users                          모든 사용자 요약
-  user          {uid}            한 사용자: 추적 계정(그룹·숨김·기간), 매체별 수집 켜기, 기본 기간, 수집 상태, 통계
-  editTracked   {uid, ids, change, gid?}   고른 추적 계정 고치기(그룹은 groups.py). change:
-                                     {hidden: bool}  gid가 있으면 그 그룹 안에서만, 없으면 그 계정이 든 모든 곳에서 숨기기/보이기
-                                     {addGroup: "이름"}  그 이름의 그룹에 넣기(없으면 새 그룹, 다른 그룹은 그대로)
-                                     {ungroup: true}  gid가 있으면 그 그룹에서만, 없으면 모든 그룹에서 빼기
-                                     {rename: "새 이름"} + gid  그룹 이름 바꾸기(ids는 쓰지 않음)
-                                     {days: 7|14|30|60|0(기본)} / {remove: true}
-  setUser       {uid, settings?, windowDays?}   매체별 수집 켜기/끄기, 기본 기간
-  collect       {uid}            그 사용자의 추적 계정을 지금 수집
-  cancel        {uid}            그 사용자의 수집 멈추기
-  clearItems    {uid}            그 사용자에게 보이는 수집 글 비우기(사용자의 '수집한 글 모두 삭제'와 같음)
-  clearSeen     {uid}            본 글 기록 지우기
-  resetPassword {uid}            비밀번호를 RESET_PW로 초기화(모든 기기 로그아웃, 다음 로그인 때 바꾸라고 안내)
-  deleteUser    {uid}            사용자와 그 데이터 삭제
-  accounts                       모든 사용자가 추적 중인 SNS 계정의 수집 상태 + 수집 대기·진행 중인 사용자
-  collectAll                     모든 사용자의 추적 계정을 지금 수집(사용자마다 '지금 최신화'를 누른 것과 같음, 같은 페이지는 한 번만)
-  cancelAll                      수집 대기·진행 중인 모든 사용자의 수집 멈추기
-  server                         서버 상태(테스트 계정 로그인, 자동 수집, 큐, 통계)
-  checkLogin                     테스트 계정 로그인 상태 다시 확인
-  community                      커뮤니티: 요약(글·댓글·사진 용량·DB 크기), 신고, 최근 글·댓글, 사용자별, 사진이 큰 글
-  cmDelPost     {id}             커뮤니티 글 지우기
-  cmDelComment  {id}             커뮤니티 댓글 지우기
-  cmDismiss     {post, comment}  신고 기각(글·댓글은 그대로 두고 신고만 지움)
-  vacuum                         DB 파일 정리(지운 글·사진이 차지하던 공간을 돌려줌)
-  dashboard                      대시보드: 활성 사용자·가입·조회 추이, 많이 추적되는 계정(팔로우 비율), 많이 조회된 글, 수집 상태(stats.py)
-관리자 계정끼리는 비밀번호 초기화·삭제를 하지 않습니다(관리자가 모두 잠기는 일 방지). 관리자 자신의 비밀번호는 계정 메뉴에서 바꿉니다.
+POST {"session", "action", ...} → {"ok", "result"} / {"ok": false, "error"}
+관리자 계정끼리는 비밀번호 초기화·삭제 불가.
 """
 import json
 import logging
@@ -55,8 +26,8 @@ from db import DB_PATH, GHOST_ID, delete_user, get_db, reset_seen
 router = APIRouter()
 log = logging.getLogger("admin")
 
-RESET_PW = "000000"       # 관리자가 비밀번호를 초기화할 때의 값(사용자는 다음 로그인 때 바꾸라는 안내를 받음)
-STALE_MS = 2 * AUTO_EVERY_MS + 10 * 60000   # 이보다 오래 성공한 수집이 없으면 '오래됨'
+RESET_PW = "000000"       # 비밀번호 초기화 값
+STALE_MS = 2 * AUTO_EVERY_MS + 10 * 60000   # 이보다 오래 성공이 없으면 '오래됨'
 
 
 def now_ms() -> int:
@@ -72,12 +43,13 @@ def _uid(p) -> str:
 
 def _user(db, uid: str):
     u = db.execute("SELECT * FROM users WHERE id = ?", (uid,)).fetchone()
-    if not u or u["id"] == GHOST_ID:   # 탈퇴한 사용자의 댓글 자리를 맡는 예약 계정(db.py)은 다룰 수 없음
+    if not u or u["id"] == GHOST_ID:   # 예약 계정 제외
         raise OpError("없는 사용자입니다(이미 삭제되었을 수 있습니다).")
     return u
 
 
 def _state(db, uid: str) -> dict:
+    """사용자 상태 읽기"""
     db.execute("INSERT OR IGNORE INTO user_state(user_id) VALUES (?)", (uid,))
     r = db.execute("SELECT * FROM user_state WHERE user_id = ?", (uid,)).fetchone()
     tracked, groups = normalize(json.loads(r["tracked"]), json.loads(r["groups"] or "[]"))
@@ -92,6 +64,7 @@ def _not_admin(u, what: str):
 
 # ---------- 사용자 ----------
 def users(db):
+    """사용자 목록 요약"""
     rows = db.execute("""SELECT u.id, u.is_admin, u.must_change, u.created_at, s.tracked, s.groups, s.status,
                                 (SELECT COUNT(*) FROM sessions x WHERE x.user_id = u.id AND x.expires_at > ? AND x.sv = u.sv) AS logins
                          FROM users u LEFT JOIN user_state s ON s.user_id = u.id WHERE u.id != ? ORDER BY u.is_admin DESC, u.id""",
@@ -109,6 +82,7 @@ def users(db):
 
 
 def user_detail(db, uid: str):
+    """사용자 한 명 상세"""
     u = _user(db, uid)
     st = _state(db, uid)
     vias = [t["id"] for t in st["tracked"]]
@@ -125,7 +99,7 @@ def user_detail(db, uid: str):
 
 
 def edit_tracked(db, uid: str, p: dict):
-    """관리 탭에서 사용자의 추적 계정·그룹 고치기. 다시 보이게 된(숨김 → 수집) 계정 ID 목록을 돌려줍니다."""
+    """추적 계정·그룹 수정 → 다시 보이게 된 계정 ID 목록"""
     ch = p.get("change")
     if not isinstance(ch, dict):
         raise OpError("무엇을 고칠지 알 수 없습니다.")
@@ -152,12 +126,12 @@ def edit_tracked(db, uid: str, p: dict):
         if not want & have:
             raise OpError("고칠 계정을 찾지 못했습니다(사용자가 그새 바꿨을 수 있습니다).")
         asked = want & have
-        want = asked - NOTICE_IDS   # 공지 계정은 여기서 바꾸지 않음(기간 1개월 고정, 보기 방식은 사용자가 정함)
+        want = asked - NOTICE_IDS   # 공지 계정은 제외
         if ch.get("remove") is True:
             tracked = [t for t in tracked if t["id"] not in want]
         elif "days" in ch:
             for t in tracked:
-                if t["id"] in want:   # 공지 계정의 기간은 1개월 고정
+                if t["id"] in want:
                     if ch["days"] in DAYS_OK:
                         t["days"] = ch["days"]
                     else:
@@ -174,7 +148,7 @@ def edit_tracked(db, uid: str, p: dict):
                 for m in g["members"]:
                     if m["id"] in want:
                         setf(m)
-            if not grp:   # 그룹에 들지 않은 계정
+            if not grp:   # 그룹 없는 계정
                 for t in tracked:
                     if t["id"] in want and not groups_of(groups, t["id"]):
                         t["solo"] = t.get("solo") or {}
@@ -187,7 +161,7 @@ def edit_tracked(db, uid: str, p: dict):
             if not tgt:
                 tgt = {"id": new_gid({g["id"] for g in groups}), "name": name, "members": []}
                 groups.append(tgt)
-            hide = bool(tgt["members"]) and all(m.get("hidden") for m in tgt["members"])   # 숨긴 그룹에 넣으면 그 그룹 안에서는 숨김
+            hide = bool(tgt["members"]) and all(m.get("hidden") for m in tgt["members"])   # 숨긴 그룹이면 숨김으로 넣음
             on = {m["id"] for m in tgt["members"]}
             tgt["members"] += [{"id": t["id"], **({"hidden": True} if hide else {})} for t in tracked if t["id"] in want and t["id"] not in on]
         elif ch.get("ungroup") is True:
@@ -202,6 +176,7 @@ def edit_tracked(db, uid: str, p: dict):
 
 
 def set_user(db, uid: str, p: dict):
+    """매체별 수집 켜기·기본 기간 저장"""
     _state(db, uid)
     if isinstance(p.get("settings"), dict):
         s = {k: p["settings"][k] for k in PLATFORMS if isinstance(p["settings"].get(k), bool)}
@@ -215,10 +190,7 @@ TAB_LABEL = {"/videos": "영상", "/shorts": "쇼츠", "/posts": "게시물"}
 
 
 def merged_entry(entries: list) -> dict:
-    """같은 계정을 여러 사용자가 추적할 때, 수집기가 실제로 여는 주소를 정하는 정보를 합칩니다.
-    · 채널 ID: 누구 한 명의 항목에라도 있으면 그것(수집기는 채널 ID가 있는 항목으로 /channel/ 주소를 엶)
-    · 유튜브 탭: 수집하는 사용자(숨기지 않은 사용자) 중 누구라도 켠 탭은 모음 → 끈 탭은 모두가 끈 것만
-    첫 사용자의 항목만 보면, 그 사람 항목에 채널 ID가 없을 때 예전 @핸들 주소의 기록을 보고 '오래됨'으로 잘못 보입니다."""
+    """같은 계정의 여러 사용자 항목 합치기 (채널 ID, 유튜브 탭)"""
     m = dict(entries[0])
     live = [e for e in entries if e.get("hidden") is not True] or entries
     cid = next((e["channelId"] for e in live + entries if e.get("channelId")), "")
@@ -236,7 +208,7 @@ def merged_entry(entries: list) -> dict:
 
 
 def auto_states(diag: dict) -> dict:
-    """지난 서버 자동 수집에서 페이지마다 어떻게 됐는지: {주소: visited / skipped / failed / unfinished / noLogin}. 목록에 없으면 대상 아님."""
+    """지난 자동 수집의 페이지별 결과"""
     st = {u: "visited" for u in diag.get("targets") or []}
     st.update({x["url"]: "skipped" for x in diag.get("skipped") or []})
     st.update({x["url"]: "failed" for x in diag.get("failed") or []})
@@ -246,6 +218,7 @@ def auto_states(diag: dict) -> dict:
 
 
 def accounts(db):
+    """추적 중인 모든 SNS 계정의 수집 상태"""
     login = get_login_state()
     active = collector.active_urls()
     acc, entries = {}, {}
@@ -267,7 +240,7 @@ def accounts(db):
     for i in range(0, len(urls), 400):
         chunk = urls[i:i + 400]
         marks = ",".join("?" * len(chunk))
-        # 결과 기록(page_log)이 생기기 전에 모은 페이지: 수집 범위 기억(coverage)의 마지막 방문 시각으로 대신 보여 줍니다.
+        # page_log가 없으면 coverage로 대신
         for r in db.execute(f"SELECT url, at, data FROM coverage WHERE url IN ({marks})", chunk):
             gap = '"gap"' in (r["data"] or "")
             logs[r["url"]] = {"at": r["at"], "ok_at": r["at"], "mode": "", "why": "이전 수집(자세한 결과는 다음 수집부터)" + (" · 지난번 중간에 끊김" if gap else ""),
@@ -319,9 +292,10 @@ def accounts(db):
 
 
 def server_info(db):
+    """서버 상태"""
     n = lambda q: db.execute(q).fetchone()[0]  # noqa: E731
     diag = kv_get("autoDiag", None) or {}
-    diag.pop("targets", None)   # 페이지 목록 전체는 'SNS 계정 상태'에서 계정마다 보여 줌
+    diag.pop("targets", None)
     return {"login": get_login_state(), "loginAccts": list(LOGIN_ACCTS), "lastAuto": kv_get("lastAuto", 0) or 0, "autoDiag": diag,
             "autoMinutes": AUTO_EVERY_MS // 60000, **collector.queue_info(),
             "counts": {"users": db.execute("SELECT COUNT(*) FROM users WHERE id != ?", (GHOST_ID,)).fetchone()[0], "items": n("SELECT COUNT(*) FROM items"),
@@ -330,15 +304,15 @@ def server_info(db):
 
 # ---------- 커뮤니티 ----------
 CM_ACTS = {
-    "community": lambda db, p: community.admin_info(db),   # 요약·신고·최근 글/댓글·사용자별·사진이 큰 글
-    "cmDelPost": community.admin_del_post,                  # {id}
-    "cmDelComment": community.admin_del_comment,            # {id}
-    "cmDismiss": community.admin_dismiss,                   # {post, comment} 신고 기각(글·댓글은 그대로)
+    "community": lambda db, p: community.admin_info(db),
+    "cmDelPost": community.admin_del_post,
+    "cmDelComment": community.admin_del_comment,
+    "cmDismiss": community.admin_dismiss,                   # 신고 기각
 }
 
 
 def vacuum() -> dict:
-    """DB 파일 정리(VACUUM): 지운 글·사진이 차지하던 빈 공간을 돌려줍니다. 수집기가 쓰는 중이면 잠깐 기다렸다가 합니다."""
+    """DB VACUUM (빈 공간 반환)"""
     def size():
         n = 0
         for suffix in ("", "-wal"):
@@ -362,6 +336,7 @@ def vacuum() -> dict:
 
 # ---------- 요청 처리 ----------
 def handle(db, me: str, act: str, p: dict):
+    """DB 연결 안에서 처리하는 action"""
     if act == "users":
         return users(db)
     if act == "accounts":
@@ -387,10 +362,10 @@ def handle(db, me: str, act: str, p: dict):
     if act == "clearItems":
         _state(db, uid)
         db.execute("UPDATE user_state SET cleared_before = ? WHERE user_id = ?", (now_ms(), uid))
-        reset_seen(db, uid, keep_notice=True)   # 사용자의 '수집한 글 모두 삭제'와 같이 읽음 표시도 비움(공지 글은 그대로)
+        reset_seen(db, uid, keep_notice=True)   # 본 글 기록도 비움 (공지 유지)
         return True
     if act == "clearSeen":
-        return reset_seen(db, uid)   # 서버 기록 + 그 사용자의 모든 기기(다음에 맞출 때)
+        return reset_seen(db, uid)
     if act == "resetPassword":
         _not_admin(u, "비밀번호를 초기화")
         salt = secrets.token_hex(16)
@@ -400,13 +375,13 @@ def handle(db, me: str, act: str, p: dict):
         return True
     if act == "deleteUser":
         _not_admin(u, "삭제")
-        delete_user(db, uid)   # 세션·상태·본 글 기록 등은 ON DELETE CASCADE로 같이 지워짐(남의 답글이 달린 댓글은 자리만 남김)
+        delete_user(db, uid)
         return True
     raise OpError("알 수 없는 요청입니다.")
 
 
 def collect_users(db) -> list:
-    """모을 계정이 있는 사용자: 숨기지 않았고 그 매체 수집을 끄지 않은 추적 계정이 하나라도 있는 사용자."""
+    """수집할 계정이 있는 사용자"""
     out = []
     for r in db.execute("SELECT user_id, tracked, settings FROM user_state ORDER BY user_id").fetchall():
         settings = json.loads(r["settings"] or "{}")
@@ -415,12 +390,13 @@ def collect_users(db) -> list:
     return out
 
 
-# 수집기에 일을 넣는 요청은 DB 연결 밖에서(수집기가 상태를 저장하며 DB를 씀)
+# 수집기 요청은 DB 연결 밖에서
 COLLECTOR_ACTS = ("collect", "cancel", "checkLogin", "collectAll", "cancelAll")
 
 
 @router.post("/api/admin")
 def admin(body: dict = Body(...)):
+    """POST /api/admin"""
     act = body.get("action")
     p = body if isinstance(body, dict) else {}
     try:
@@ -440,7 +416,6 @@ def admin(body: dict = Body(...)):
             if act == "checkLogin":
                 collector.request_login_check(list(LOGIN_ACCTS))
             elif act == "collectAll":
-                # 사용자마다 수집 요청을 넣으면 수집기가 한 묶음으로 처리합니다(같은 페이지는 한 번만 열어 같이 씀)
                 with get_db() as db:
                     uids = collect_users(db)
                 log.info("관리자 %s: 모든 계정 수집(사용자 %d명)", me["id"], len(uids))
@@ -467,7 +442,7 @@ def admin(body: dict = Body(...)):
             with get_db() as db:
                 result = handle(db, me["id"], act, p)
             if act == "editTracked":
-                for tid in result["shown"]:   # 다시 보이게 한 계정은 숨긴 동안 못 모은 글을 바로 모읍니다(사용자 화면과 같음)
+                for tid in result["shown"]:   # 다시 보이는 계정은 바로 수집
                     collector.request_collect(p["uid"], "deep", tid)
             if act == "deleteUser":
                 collector.cancel(p["uid"])

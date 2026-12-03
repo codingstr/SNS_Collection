@@ -1,12 +1,7 @@
-"""수집기: 서버 PC의 크롬(Playwright)으로 SNS 페이지를 열어 글을 모읍니다.
+"""수집기: 서버 PC의 크롬(Playwright)으로 SNS 페이지를 열어 글 수집
 
-- 페이지 안에서 하는 일(스크롤·화면 읽기)은 크롬 확장의 수집 스크립트(scripts/*.js)를 그대로 씁니다.
-  확장 API(chrome.runtime 등)만 가짜 객체(SHIM)로 바꿔 끼워, 결과가 이 파일의 _on_msg로 오게 합니다.
-- Playwright는 작업 스레드 하나에서만 씁니다. 웹 요청은 작업을 큐에 넣고, 필요하면 결과를 기다립니다.
-- 페이지 하나를 오래 수집하는 동안 들어온 검색·게시물 읽기·로그인 확인은 기다리지 않고 바로 처리합니다.
-  같은 매체의 창이 수집에 쓰이고 있으면 새 창을 잠깐 열어서 처리하고 닫습니다.
-- 매체마다 크롬 프로필이 따로 있습니다: server/profiles/<컴퓨터 이름>/<매체>  (테스트 계정 로그인 정보가 저장되는 곳)
-  크롬 로그인 정보는 만든 컴퓨터에서만 풀리므로, 외장 SSD를 여러 컴퓨터에서 써도 되게 컴퓨터마다 따로 둡니다.
+페이지 안 동작은 scripts/*.js를 그대로 쓰고 확장 API만 SHIM으로 바꿔 끼움.
+Playwright는 작업 스레드 하나에서만 사용. 프로필: server/profiles/<컴퓨터 이름>/<프로필>
 """
 import asyncio
 import contextlib
@@ -42,65 +37,52 @@ SCRIPTS = BASE / "scripts"
 PLATFORMS = ("youtube", "x", "instagram")
 PLATFORM_KO = {"youtube": "유튜브", "x": "X", "instagram": "인스타"}
 DAY_MS = 86400000
-MAX_ITEMS = 20000                 # DB에 남길 글 수(넘으면 오래 전에 모은 것부터 지움)
-UNTRACKED_KEEP_MS = 10 * DAY_MS   # 아무도 추적하지 않는 계정의 글: 마지막으로 모은(다시 본) 뒤 이만큼 지나면 지움
+MAX_ITEMS = 20000                 # DB에 남길 글 수
+UNTRACKED_KEEP_MS = 10 * DAY_MS   # 아무도 추적 안 하는 계정의 글 보관 기간
 
-DEEP_WAIT, SHALLOW_WAIT = 510, 40   # 페이지 하나당 최대 대기(초): 지금 최신화 / 자동 확인
+DEEP_WAIT, SHALLOW_WAIT = 510, 40   # 페이지당 최대 대기(초): 지금 최신화 / 자동
 SEARCH_WAIT, POST_WAIT, LOGIN_WAIT = 30, 30, 15
-SEARCH_CANCEL_KEEP = 180          # 취소한 검색 번호를 기억하는 시간(초): 취소가 검색 요청보다 먼저 도착해도 그 검색을 막음
-SEARCH_CANCEL_PER_USER = 20       # 사용자 한 명이 남길 수 있는 취소 기록 수(넘으면 그 사용자의 오래된 것부터 지움)
-SEARCH_CANCEL_MAX = 2000          # 전체 취소 기록 수 상한(넘으면 가장 오래된 것부터 지움)
-SEARCH_BATCH_TAKE = 40            # 동시 검색 묶음이 새 검색을 받아들이는 시간(초). 검색이 끝없이 이어져도 게시물 읽기 등이 밀리지 않게
-# 같은 매체의 검색 페이지를 다시 열기 전 최소 간격(초). 검색을 연달아 다시 하거나(취소 후 새 검색) 여러 사람이 잇달아 찾아도
-# X·인스타 테스트 계정으로 요청이 몰리지 않게 합니다(봇 탐지 방지). 유튜브는 로그인 없이 찾으므로 기다리지 않습니다.
+SEARCH_CANCEL_KEEP = 180          # 취소한 검색 번호 기억 시간(초)
+SEARCH_CANCEL_PER_USER = 20
+SEARCH_CANCEL_MAX = 2000
+SEARCH_BATCH_TAKE = 40            # 검색 묶음이 새 검색을 받는 시간(초)
+# 같은 매체 검색 페이지 최소 간격(초, 봇 탐지 방지)
 SEARCH_MIN_GAP = {"youtube": 0.0, "x": 2.0, "instagram": 2.0}
-AUTO_EVERY_MS = 30 * 60000        # 자동 수집 주기(30분): 서버가 켜져 있으면 모든 사용자의 추적 계정을 모읍니다
-AUTO_LABEL = "30분마다"           # 화면에 보이는 자동 수집 주기 문구
-AUTO_FIRST_DELAY = 60             # 서버를 켠 뒤 첫 자동 수집까지 최소 대기(초)
-# 사용자가 누른 수집은 건너뛰지 않되, 같은 페이지를 마지막으로 모은 뒤 이만큼은 지나야 다시 엽니다(밀리초).
-# 연타하거나 여러 사람이 잇달아 눌러도 X·인스타 페이지를 짧은 간격으로 반복해서 열지 않게(봇 탐지 방지).
-# 유튜브는 로그인 없이 데이터 요청으로 모으므로 기다리지 않습니다.
+AUTO_EVERY_MS = 30 * 60000        # 자동 수집 주기
+AUTO_LABEL = "30분마다"
+AUTO_FIRST_DELAY = 60             # 서버 시작 후 첫 자동 수집까지(초)
+# 같은 페이지 재방문 최소 간격(ms, 봇 탐지 방지)
 USER_MIN_GAP_MS = {"youtube": 0, "x": 30000, "instagram": 30000}
-# 자동 확인은 최근에 모은 페이지를 건너뜁니다(사용자가 방금 최신화한 페이지 등). 자동 수집 주기보다 짧아야
-# 지난 자동 수집이 모은 페이지를 다음 자동 수집이 건너뛰지 않습니다(같으면 실제 주기가 두 배가 됨).
+# 자동 수집은 최근 모은 페이지 건너뜀 (주기보다 짧게)
 RECENT_ANY_MS = AUTO_EVERY_MS * 2 // 3
-LOGIN_OK_MS = 60 * 60000          # 수집 전 로그인 확인: 로그인됨 확인 후 1시간까지는 다시 확인하지 않음
-LOGIN_BAD_MS = 10 * 60000         #   로그인 안 됨/알 수 없음은 10분 지나면 다시 확인(관리자가 그사이 로그인했을 수 있음)
-STALL_RETRY_MS = 24 * 3600 * 1000 # 로딩이 도중에 막혔던 페이지(X 속도 제한 등)를 끝까지 다시 내려가 보는 것은 하루에 한 번만
-COVER_KEEP_MS = 90 * DAY_MS       # 90일 동안 수집하지 않은 페이지의 수집 범위 기억은 지웁니다
-ALIVE_EVERY = 3.0                 # 수집 중인 페이지에 스크립트가 남아 있는지 확인하는 간격(초)
-# 멈춤 감시(_watchdog): 일하는 중에 진전이 없으면 그 프로필의 크롬을 강제로 끕니다. 기다리는 반복은 0.25초마다 진전을 표시합니다.
-WATCH_EVERY = 5                   # 감시 간격(초)
-NEXT_STALL_S = 20                 # 한 페이지 수집이 끝나고 다음 페이지로 넘어가는 사이에 이만큼(초) 진전이 없으면 멈춘 것으로 봄
-STALL_S = 120                     # 그 밖의 때(페이지 열기 최대 55초 등 오래 걸리는 정상 작업이 있음) 멈춘 것으로 보는 시간(초)
-IG_DATES_MAX = 6000               # 인스타 게시물 날짜(응답에서 읽은 것) 기억 개수
-ALL = "*"                         # 수집 대상: 추적 계정 전체
+LOGIN_OK_MS = 60 * 60000          # 로그인 재확인 간격: 로그인됨
+LOGIN_BAD_MS = 10 * 60000         #   로그인 안 됨/모름
+STALL_RETRY_MS = 24 * 3600 * 1000 # 로딩이 막혔던 페이지 끝까지 재시도는 하루 한 번
+COVER_KEEP_MS = 90 * DAY_MS       # 수집 범위 기억 보관 기간
+ALIVE_EVERY = 3.0                 # 스크립트 생존 확인 간격(초)
+# 멈춤 감시(_watchdog)
+WATCH_EVERY = 5
+NEXT_STALL_S = 20                 # 페이지 사이 멈춤 판단(초)
+STALL_S = 120                     # 그 밖의 멈춤 판단(초)
+IG_DATES_MAX = 6000
+ALL = "*"                         # 대상: 추적 계정 전체
 
 LOGIN_URLS = {"youtube": "https://www.youtube.com/", "x": "https://x.com/home", "instagram": "https://www.instagram.com/"}
-# 테스트 계정: X·인스타는 수집용과 계정 검색용을 따로 둡니다. 검색(짧은 간격의 검색 요청)은 봇처럼 보이기 쉬워서,
-# 검색 계정이 막혀도 수집 계정은 살아 있게 하려고 나눕니다. 유튜브는 로그인 없이 쓰므로 계정이 없습니다.
-#   계정 이름: x, instagram(수집용) / x-search, instagram-search(검색용) — 로그인 상태도 이 이름으로 따로 기록
+# X·인스타는 수집용/검색용 계정 분리 (검색 계정이 막혀도 수집 유지)
 SEARCH_ACCTS = {"x": "x-search", "instagram": "instagram-search"}
 LOGIN_ACCTS = ("youtube", "x", "instagram", *SEARCH_ACCTS.values())
-# 크롬 프로필은 둘(server/profiles/<컴퓨터 이름>/<프로필>). 한 프로필에 X·인스타를 함께 로그인해 둡니다(사이트마다 쿠키가 따로).
-# 프로필마다 하는 일별로 창을 하나씩 고정해 둡니다(탭이 아니라 창: 뒤에 깔린 탭은 화면을 그리지 않아 스크롤 수집이 멈춤).
-#   collect(수집용 X·인스타 계정): 유튜브 영상 / 유튜브 쇼츠 / 유튜브 게시물(수집 + 웹에서 게시물을 열 때 읽기) / X / 인스타
-#   search (검색용 X·인스타 계정): 유튜브 검색 / X 검색 / 인스타 검색
-# 그래서 크롬 창은 8개이고, 같은 창을 두 일이 동시에 쓰려 하면 새 창을 더 열지 않고 뒤의 일을 잠깐 기다리게 합니다(_conflicts).
-# 일이 없어도 창은 닫지 않습니다. 누가 닫았거나 크롬이 꺼졌으면 다음에 쓸 때 다시 엽니다.
+# 크롬 프로필 2개(collect/search), 일마다 창 고정 (총 8개, 탭이 아니라 창)
 PROFILE_COLLECT, PROFILE_SEARCH = "collect", "search"
-SETUP_MARK = "sns_login_setup.json"   # login_setup이 프로필 안에 남기는 표시: 그 프로필에서 로그인 창을 연 매체들
-YT_TABS = ("videos", "shorts", "posts")   # 유튜브 채널에서 모으는 탭(탭마다 수집 창이 따로)
-YT_READ = "youtube.posts"              # 유튜브 게시물 읽기도 게시물 수집 창에서(게시물 탭을 모으는 중이면 그 페이지가 끝난 뒤에 읽음)
-# 서버 PC 화면 8분할에서 창마다 놓는 칸(왼쪽 위부터 가로로 0~3, 아랫줄 4~7. winpos.grid)
-#   윗줄: 수집 유튜브 영상 · 수집 유튜브 쇼츠 · 수집 유튜브 게시물 · 검색 유튜브
-#   아랫줄: 수집 X · 수집 인스타 · 검색 X · 검색 인스타
+SETUP_MARK = "sns_login_setup.json"   # login_setup이 남기는 표시 파일
+YT_TABS = ("videos", "shorts", "posts")   # 유튜브 채널에서 모으는 탭
+YT_READ = "youtube.posts"              # 게시물 읽기 창
+# 8분할 화면에서 창별 칸
 SLOTS = {"collect:youtube.videos": 0, "collect:youtube.shorts": 1, "collect:youtube.posts": 2, "search:youtube": 3,
          "collect:x": 4, "collect:instagram": 5, "search:x": 6, "search:instagram": 7}
 
 
 def page_key(profile: str, window: str) -> str:
-    """창 하나를 가리키는 이름: '프로필:창' (예: search:x, collect:youtube.shorts)"""
+    """창 이름 '프로필:창'"""
     return f"{profile}:{window}"
 
 
@@ -109,12 +91,12 @@ def key_profile(key: str) -> str:
 
 
 def key_platform(key: str) -> str:
-    """창 → 매체 (collect:youtube.shorts → youtube)"""
+    """창 → 매체"""
     return key.split(":", 1)[1].split(".", 1)[0]
 
 
 def lane_of(platform: str, url: str) -> str:
-    """수집할 페이지 → 그 페이지를 여는 수집 창(= 수집 줄). 유튜브는 탭마다(영상·쇼츠·게시물) 따로, 나머지는 매체마다 하나."""
+    """페이지 → 수집 창(줄)"""
     if platform == "youtube":
         tab = url.rstrip("/").rsplit("/", 1)[-1]
         return "youtube." + (tab if tab in YT_TABS else "videos")
@@ -122,18 +104,18 @@ def lane_of(platform: str, url: str) -> str:
 
 
 def key_acct(key: str) -> str:
-    """창이 쓰는 계정 이름(로그인 상태 기록용). search:x → x-search, collect:x → x, search:youtube → youtube"""
+    """창 → 로그인 계정 이름"""
     p = key_platform(key)
     return SEARCH_ACCTS.get(p, p) if key_profile(key) == PROFILE_SEARCH else p
 
 
 def acct_key(acct: str) -> str:
-    """계정 → 그 계정의 창 (x-search → search:x)"""
+    """계정 → 창"""
     return page_key(PROFILE_SEARCH if acct.endswith("-search") else PROFILE_COLLECT, acct_platform(acct))
 
 
 def acct_platform(acct: str) -> str:
-    """계정 이름 → 매체 (x-search → x)"""
+    """계정 → 매체"""
     return acct.split("-", 1)[0]
 
 
@@ -142,7 +124,7 @@ def acct_ko(acct: str) -> str:
 
 
 def search_acct(platform: str) -> str:
-    """계정 검색에 쓰는 계정(프로필)"""
+    """검색용 계정"""
     return SEARCH_ACCTS.get(platform, platform)
 
 SOURCES = {"youtube-video", "youtube-post", "x", "instagram"}
@@ -150,32 +132,32 @@ URL_OK = re.compile(r"^https://(www\.youtube\.com|x\.com|twitter\.com|www\.insta
 HANDLE_OK = re.compile(r"^[^\s/?#@]{1,60}$")
 CHANNEL_OK = re.compile(r"^UC[\w-]{22}$")
 LEGACY_OK = re.compile(r"^https://www\.youtube\.com/(c|user)/[^/?#]+$")
-# 페이지가 통째로 이 주소로 이동했다면 테스트 계정 로그인이 풀린 것입니다.
+# 로그인 화면으로 이동 = 로그인 풀림
 LOGIN_WALL = re.compile(r"^https://(?:(?:x|twitter)\.com/(?:i/flow/login|login)|www\.instagram\.com/(?:accounts/login|challenge))")
 IG_CODE = re.compile(r"^[\w-]{5,40}$")
 IG_SCRIPT_JSON = re.compile(r'<script type="application/json"[^>]*>(.*?)</script>', re.S)
-# 응답에서 읽은 인스타 게시물 날짜를 페이지의 수집 스크립트(instagram.js scanGrid)에 알려 줍니다.
+# 응답에서 읽은 인스타 날짜를 페이지 스크립트에 전달
 IG_DATES_JS = "(d) => { window.__snsIgDates = Object.assign(window.__snsIgDates || {}, d); return true; }"
 ALIVE_JS = "() => window.__snsInjected === true"
 
-WIN_W, WIN_H = 1000, 800          # 수집 창 크기. 서버 PC 화면 오른쪽 아래 구석, 다른 창들 뒤에 엽니다(winpos.py)
+WIN_W, WIN_H = 1000, 800          # 수집 창 크기
 CHROME_ARGS = [
     f"--window-size={WIN_W},{WIN_H}",
     "--no-first-run",
     "--no-default-browser-check",
-    "--disable-blink-features=AutomationControlled",   # 자동화 표시(navigator.webdriver) 줄이기
-    # 창이 다른 창에 가려지거나 최소화돼도 화면을 계속 그리게 합니다(스크롤 수집에 필요).
+    "--disable-blink-features=AutomationControlled",
+    # 가려져도 화면 계속 그리기
     "--disable-backgrounding-occluded-windows",
     "--disable-renderer-backgrounding",
     "--disable-background-timer-throttling",
     "--disable-features=CalculateNativeWinOcclusion",
 ]
-# 페이지가 늘 "보이는 상태"라고 여기게 합니다(수집 스크립트가 가려진 창에서 일시정지하지 않도록).
+# 페이지가 늘 보이는 상태로
 VISIBLE_JS = """
 Object.defineProperty(document, 'visibilityState', { get: () => 'visible' });
 Object.defineProperty(document, 'hidden', { get: () => false });
 """
-# 확장 API 대신 쓰는 가짜 chrome 객체. 수집 스크립트가 보내는 메시지를 window.__snsBridge(파이썬)로 넘깁니다.
+# 확장 API 대신 쓰는 가짜 chrome 객체 → window.__snsBridge
 SHIM = r"""
 (cfg) => {
   if (window.__snsInjected) return "again";
@@ -229,7 +211,7 @@ def _parse_iso(s: str):
 
 
 def earlier(a: str, b: str) -> str:
-    """상대 시각("3일 전")으로 추정한 날짜는 늦게 나오기 쉬워서, 두 값 중 이른 쪽을 씁니다."""
+    """두 날짜 중 이른 쪽 (상대 시각 추정은 늦게 나오기 쉬움)"""
     ta, tb = _parse_iso(a or ""), _parse_iso(b or "")
     if ta is None:
         return b
@@ -239,7 +221,7 @@ def earlier(a: str, b: str) -> str:
 
 
 def sanitize(raw):
-    """확장의 sanitize와 같은 검사."""
+    """수집 글 검사"""
     if not isinstance(raw, dict):
         return None
     iid, url = _s(raw.get("id"), 120), _s(raw.get("url"), 500)
@@ -256,13 +238,12 @@ def sanitize(raw):
 
 
 def kill_profile_chrome(profile: str) -> int:
-    """그 프로필(server/profiles/<컴퓨터>/<profile>)로 띄운 크롬만 강제로 끕니다(멈춤 감시용). 서버 PC의 다른 크롬은 건드리지 않습니다.
-    끈 크롬 수를 돌려줍니다. 윈도우가 아니면 0."""
+    """그 프로필의 크롬만 강제 종료 (멈춤 감시용)"""
     if sys.platform != "win32":
         return 0
     import subprocess
     d = str((PROFILES / profile).resolve())
-    # 크롬 본체 프로세스(--type= 가 없는 것) 중 이 프로필 폴더로 띄운 것
+    # 이 프로필로 띄운 크롬 본체
     ps = ("Get-CimInstance Win32_Process -Filter \"Name='chrome.exe'\" | Where-Object { $_.CommandLine -and "
           "$_.CommandLine.Contains('--user-data-dir=') -and $_.CommandLine.Contains($env:SNS_PROFILE_DIR) -and "
           "-not $_.CommandLine.Contains('--type=') } | ForEach-Object { $_.ProcessId }")
@@ -297,10 +278,7 @@ MERGE_KEYS = ("url", "title", "author", "thumb", "published_text")
 
 
 def save_items(raw_items, via: str, ig_dates=None) -> int:
-    """글 저장. 처음 보는 글은 새로 넣고(돌려주는 개수), 이미 있던 글은 내용을 보충하고 '다시 본 시각'만 갱신합니다.
-    via(추적 계정 ID)와의 연결은 item_via에 따로 남겨, 같은 계정을 다른 ID로 추적하는 사용자도 글을 보게 합니다.
-    내용(제목·썸네일·날짜 등)이 실제로 바뀐 글만 updated_at을 고쳐, 화면이 바뀐 내용을 다시 받아 가게 합니다.
-    ig_dates: 인스타 응답에서 읽은 게시 날짜({게시물 코드: {"t": 초}}). 날짜 없이 온 격자 글을 채웁니다."""
+    """글 저장 → 새로 넣은 개수. 기존 글은 보충 + seen_at 갱신"""
     now = now_ms()
     its, ids = [], set()
     for raw in (raw_items or [])[:200]:
@@ -317,7 +295,7 @@ def save_items(raw_items, via: str, ig_dates=None) -> int:
         return 0
     with get_db() as db:
         olds = {r["id"]: r for r in db.execute(f"SELECT * FROM items WHERE id IN ({','.join('?' * len(its))})", [it["id"] for it in its])}
-        # 자세히 보기 내용(detail)은 화면의 글 목록에 쓰지 않으므로 바뀌어도 updated_at(목록 버전)을 고치지 않습니다.
+        # detail은 목록에 안 쓰므로 updated_at 그대로
         ins, upd = [], []
         for it in its:
             old = olds.get(it["id"])
@@ -339,18 +317,16 @@ def save_items(raw_items, via: str, ig_dates=None) -> int:
                 "UPDATE items SET url=?, title=?, author=?, thumb=?, published_text=?, published_at=?, seen_at=?, updated_at=?, detail=? WHERE id=?", upd)
         if via:
             linked = [it["id"] for it in its if db.execute("INSERT OR IGNORE INTO item_via(item_id, via) VALUES (?, ?)", (it["id"], via)).rowcount]
-            # 이미 있던 글에 다른 계정이 새로 이어졌으면(인스타 공동 게시물 등) 목록 버전(updated_at)을 올려,
-            # 화면이 그 글을 다시 받아 두 계정의 줄에 모두 보이게 합니다.
+            # 다른 계정이 새로 이어지면 목록 버전 올림
             relinked = [i for i in linked if i in olds]
             if relinked:
                 db.executemany("UPDATE items SET updated_at = ? WHERE id = ?", [(now, i) for i in relinked])
-    thumbs.want(its)   # 인스타 썸네일: 주소가 만료되기 전에 받아 둡니다(따로 도는 스레드)
+    thumbs.want(its)   # 인스타 썸네일 보관
     return len(ins)
 
 
 # ---------- 인스타그램 게시 날짜 ----------
-# 프로필 격자 화면에는 게시 날짜가 없습니다. 날짜를 따로 요청하면(게시물마다 열기 등) 테스트 계정이 봇으로 보일 수 있어서,
-# 인스타 화면이 스스로 받아 온 응답(문서·데이터 요청)을 크롬에서 읽기만 해 게시물 코드별 날짜를 찾습니다. 사이트로 가는 요청은 늘지 않습니다.
+# 인스타가 받아 온 응답을 읽기만 함 (추가 요청 없음)
 def _json_docs(body: str):
     s = body.lstrip()
     if s.startswith("for (;;);"):
@@ -361,7 +337,7 @@ def _json_docs(body: str):
             return
         except ValueError:
             pass
-        for line in s.splitlines():   # 여러 JSON이 줄마다 이어 오는 응답
+        for line in s.splitlines():   # 줄마다 JSON
             line = line.strip()
             if line[:1] in ("{", "[") and "taken_at" in line:
                 try:
@@ -369,7 +345,7 @@ def _json_docs(body: str):
                 except ValueError:
                     pass
         return
-    for m in IG_SCRIPT_JSON.finditer(s):   # 문서(HTML) 안에 미리 실어 둔 데이터
+    for m in IG_SCRIPT_JSON.finditer(s):   # HTML 안의 JSON
         txt = m.group(1)
         if "taken_at" in txt:
             try:
@@ -379,7 +355,7 @@ def _json_docs(body: str):
 
 
 def ig_dates_from(body: str) -> list:
-    """응답 내용에서 (게시물 코드, 게시 시각(초), 고정 게시물 여부)를 찾습니다."""
+    """응답 → [(코드, 시각(초), 고정 여부)]"""
     if "taken_at" not in body:
         return []
     out = []
@@ -400,7 +376,7 @@ def ig_dates_from(body: str) -> list:
 
 
 def count_new(vias, since_ms: int) -> int:
-    """이 추적 계정들에서 since_ms 뒤에 처음 모은 글 수."""
+    """since_ms 뒤 처음 모은 글 수"""
     vias = list(vias) or [""]
     with get_db() as db:
         return db.execute(
@@ -409,20 +385,14 @@ def count_new(vias, since_ms: int) -> int:
 
 
 def link_vias(src_via: str, extra_vias):
-    """src_via로 모은 글을 다른 추적 계정 ID(같은 계정을 다르게 적은 것)에도 연결합니다."""
+    """src_via 글을 다른 계정 ID에도 연결"""
     with get_db() as db:
         for v in extra_vias:
             db.execute("INSERT OR IGNORE INTO item_via(item_id, via) SELECT item_id, ? FROM item_via WHERE via = ?", (v, src_via))
 
 
 def remember_channel(url: str, vias, cid: str, handle: str = "") -> str:
-    """유튜브 채널 페이지에서 읽은 채널 ID(UC…)와 지금의 @핸들을, 그 페이지를 추적하는 모든 사용자의 계정(vias)에 적어 둡니다.
-    · 채널 ID: 다음 수집부터 page_urls가 /channel/ 주소로 모으므로, 채널이 @핸들을 바꿔도 계속 모이고
-      같은 채널을 @핸들·채널 주소로 따로 추가한 계정도 한 페이지로 모입니다.
-    · @핸들: 채널 주소로 추가해 핸들이 비어 있거나 채널이 핸들을 바꿨으면 지금 핸들로 고칩니다(화면에 보이는 이름).
-      계정 ID는 그대로 둡니다(모은 글·그룹·사진이 계정 ID에 이어져 있음).
-    @핸들·옛 /c/ 주소로 모은 페이지면 '이미 모은 범위'·수집 기록도 새 /channel/ 주소로 옮겨, 처음부터 다시 모으지 않게 합니다.
-    옮긴 새 주소를 돌려줍니다(옮길 것이 없으면 "")."""
+    """채널 ID·@핸들을 추적 계정에 기록하고 기록을 /channel/ 주소로 옮김 → 새 주소"""
     if not CHANNEL_OK.match(cid or ""):
         return ""
     handle = handle if HANDLE_OK.match(handle or "") else ""
@@ -442,8 +412,8 @@ def remember_channel(url: str, vias, cid: str, handle: str = "") -> str:
                     t["channelId"] = cid
                     changed = True
                 if t["channelId"] != cid:
-                    continue   # 다른 채널로 적혀 있는 계정은 건드리지 않음
-                hit = True     # 이미 적혀 있어도(같은 채널의 다른 탭이 먼저 적음) 이 탭의 기록은 새 주소로 옮깁니다
+                    continue
+                hit = True
                 if handle and t.get("handle") != handle:
                     log.info("유튜브 핸들 갱신: %s @%s → @%s", t["id"], t.get("handle") or "(없음)", handle)
                     t["handle"] = handle
@@ -461,15 +431,13 @@ def remember_channel(url: str, vias, cid: str, handle: str = "") -> str:
 
 
 # ---------- 이미 모은 글에서 멈추기 ----------
-# '지금 최신화'와 자동 수집 모두, 맨 위(최신 글)부터 보다가 이미 모은 글이 연달아 나오면 거기서 멈춥니다.
-# 처음부터 기간 끝까지 다시 모으는 경우(멈추지 않음):
-#   - 이미 모은 글이 하나도 없는 계정(새로 추가한 계정)
-#   - 사용자가 '수집한 글 모두 삭제'를 누른 뒤 아직 끝까지 모은 적이 없을 때(= 다시 처음부터 모으고 싶을 때의 방법)
-#   - 지난 수집이 새 글을 모으다 중간에 끊겨(시간 한도·멈추기) 사이가 비었을 수 있을 때
-#   - 계정의 가져올 기간을 늘려서, 예전에 모은 범위보다 더 오래된 글이 필요할 때
-# 페이지마다 기억(coverage): {주소: {"since": 이 시각 이후 글은 빠짐없이 있음, "full_at": 끝까지 모은 시각} 또는 {"gap": True}}
-# 끝까지 모았다고 보는 수집 결과(수집 스크립트가 알려 주는 멈춘 이유):
-#   기간 밖 글 도달 / 목록 끝(유튜브 데이터 요청) / 더 안 나옴(끝/로딩 정지: 깊게 모을 때 여러 번 확인) / 날짜 없음(횟수 제한: 인스타 격자, 기간에 맞춘 횟수)
+# 최신부터 보다가 이미 모은 글이 나오면 멈춤. 처음부터 다시 모으는 경우:
+#   새 계정
+#   '글 모두 삭제' 이후
+#   지난 수집이 중간에 끊김
+#   기간을 늘림
+# coverage: {since, full_at} 또는 {gap}
+# 끝까지 모았다고 보는 이유
 COVER_DONE = ("기간 밖 글 도달", "목록 끝", "더 안 나옴(끝", "날짜 없음")
 
 
@@ -495,15 +463,14 @@ def cov_set(url: str, data: dict):
 
 
 def cover_plan(url: str, via: str, since_ms: int, cleared_ms: int):
-    """(이미 모은 글에서 멈춰도 되는지, 이미 모은 글 ID 목록, 지금 기억)"""
+    """(멈춰도 되는지, 이미 모은 ID, 기억)"""
     cov = cov_get(url)
     if cov is None:
-        ok = not cleared_ms    # 이 기능 전부터 모아 둔 글: 지운 적이 없으면 그대로 이어서
+        ok = not cleared_ms    # 기억 없음: 지운 적 없으면 이어서
     else:
         whole = not cov.get("gap") and cov.get("full_at", 0) > cleared_ms
         ok = whole and cov.get("since", now_ms()) <= since_ms + 3600000
-        # 지난번에 로딩이 도중에 막혀 기간 끝까지 못 간 페이지: 끝까지 다시 내려가 보는 것은 하루에 한 번만 합니다.
-        # (매번 처음부터 다시 스크롤하면 같은 제한에 또 걸리고, 사이트에는 봇처럼 보일 수 있습니다.)
+        # 로딩이 막혔던 페이지는 하루 한 번만 끝까지
         if (not ok and whole and cov.get("stalled_at") and cov.get("want", now_ms()) <= since_ms + 3600000
                 and now_ms() - cov["stalled_at"] < STALL_RETRY_MS):
             ok = True
@@ -517,23 +484,23 @@ def cover_update(url: str, res: dict, stop_known: bool, cov, since_ms: int, star
     if why.startswith(COVER_DONE):
         new = {"since": 0 if why.startswith("목록 끝") else since_ms, "full_at": started_ms}
         if why.startswith("더 안 나옴(끝"):
-            # 더 안 불러와져서 멈춤: 실제로 닿은 가장 오래된 글이 기간 끝보다 한참 새것이면, 거기까지만 빠짐없이 모은 것입니다.
+            # 실제로 닿은 곳까지만 빠짐없음
             oldest = int(d.get("oldest") or 0)
             if oldest > since_ms + 3600000:
                 new = {"since": oldest, "full_at": started_ms, "stalled_at": now_ms(), "want": since_ms}
     elif (stop_known and why.startswith("이미 모은 글 도달")) or (res.get("added", 0) == 0 and d):
-        # 예전에 모은 곳까지 이어졌거나 새 글이 없었으면 빈틈도 없습니다: 기억은 그대로 두고 '최근에 씀'만 표시
+        # 빈틈 없음: at만 갱신
         if cov is not None:
             with get_db() as db:
                 db.execute("UPDATE coverage SET at = ? WHERE url = ?", (now_ms(), url))
         return
     else:
-        new = {"gap": True}   # 새 글을 모으다 중간에 끊김: 다음에는 끝까지 다시
+        new = {"gap": True}   # 중간에 끊김
     cov_set(url, new)
 
 
 def log_page(url: str, mode: str, res, err: str = ""):
-    """페이지 한 곳의 수집 결과를 page_log에 남깁니다(관리 탭의 SNS 계정 상태). 멈추기를 누른 것은 남기지 않습니다."""
+    """페이지 수집 결과 기록 (page_log)"""
     try:
         if isinstance(res, dict) and res.get("cancelled"):
             return
@@ -552,10 +519,9 @@ def log_page(url: str, mode: str, res, err: str = ""):
 
 
 def prune_items():
-    """정기 정리(수집이 끝날 때마다). 글을 지우면 보관한 썸네일·글↔계정 연결도 같이 지워집니다(ON DELETE CASCADE)."""
+    """정기 정리 (추적 안 하는 계정 글, 글 수 한도, 오래된 기록)"""
     with get_db() as db:
-        # 아무도 추적하지 않는 계정의 글(모든 사용자가 그 계정을 뺌): 누구 화면에도 나오지 않으므로 10일 뒤 지웁니다.
-        # 10일 안에 다시 추가하면 이어서 모으고, 그 뒤면 처음부터 다시 모읍니다(이미 모은 글이 없으면 끝까지 모음).
+        # 아무도 추적 안 하는 계정의 글: 10일 뒤 삭제
         ids = set()
         for (raw,) in db.execute("SELECT tracked FROM user_state"):
             try:
@@ -565,21 +531,21 @@ def prune_items():
         db.execute("CREATE TEMP TABLE IF NOT EXISTS keep_via(id TEXT PRIMARY KEY)")
         db.execute("DELETE FROM keep_via")
         db.executemany("INSERT OR IGNORE INTO keep_via(id) VALUES (?)", [(i,) for i in ids])
-        ids |= NOTICE_IDS   # 공지 글은 지우지 않음
+        ids |= NOTICE_IDS   # 공지 글 유지
         db.executemany("INSERT OR IGNORE INTO keep_via(id) VALUES (?)", [(i,) for i in NOTICE_IDS])
         n = db.execute("""DELETE FROM items WHERE MAX(collected_at, seen_at) < ?
                           AND id NOT IN (SELECT item_id FROM item_via WHERE via IN (SELECT id FROM keep_via))""",
                        (now_ms() - UNTRACKED_KEEP_MS,)).rowcount
         if n:
             log.info("아무도 추적하지 않는 계정의 글 %d개를 지웠습니다.", n)
-        # 글 수 한도(오래 전에 모은 것부터 지움). 공지 글은 지우지 않고 한도에도 세지 않습니다(notice.py)
+        # 글 수 한도 (공지 제외)
         nmarks = ",".join("?" * len(NOTICE_IDS))
         db.execute(f"""DELETE FROM items WHERE id IN
                       (SELECT id FROM items WHERE id NOT IN (SELECT item_id FROM item_via WHERE via IN ({nmarks}))
                        ORDER BY MAX(collected_at, seen_at) DESC LIMIT -1 OFFSET ?)""", (*NOTICE_IDS, MAX_ITEMS))
         db.execute("DELETE FROM coverage WHERE at < ?", (now_ms() - COVER_KEEP_MS,))
         db.execute("DELETE FROM page_log WHERE at < ?", (now_ms() - COVER_KEEP_MS,))
-        # 만료된 로그인 세션·지난 로그인 시도 횟수(로그인할 때도 만료를 확인하므로 보안과는 상관없는 정리)
+        # 만료된 세션·횟수 제한
         db.execute("DELETE FROM sessions WHERE expires_at < ?", (now_ms(),))
         db.execute("DELETE FROM rate_limits WHERE reset_at < ?", (now_ms(),))
 
@@ -611,7 +577,7 @@ def kv_set(key: str, value):
 
 
 # ---------- 사용자 상태 ----------
-# 한 사용자의 추적 계정 최대 수: 사용자 계정 30개 + 공지 계정(맨 앞). 예전에는 30개로 잘라서 계정이 많으면 뒤쪽 계정을 모으지 않았음
+# 사용자 계정 + 공지 계정
 MAX_ACCTS = MAX_TRACKED + len(NOTICE_ACCTS)
 
 
@@ -634,7 +600,7 @@ def set_status(uid: str, **patch):
 
 
 def reset_running():
-    """서버가 다시 켜졌다면 이전 수집은 끝난 것입니다."""
+    """서버 재시작 시 수집 중 표시 정리"""
     with get_db() as db:
         for row in db.execute("SELECT user_id, status FROM user_state").fetchall():
             st = json.loads(row["status"])
@@ -645,19 +611,17 @@ def reset_running():
 
 # ---------- 방문할 주소 ----------
 def page_urls(t: dict) -> list:
-    """방문할 주소. 유튜브 채널은 영상·쇼츠·게시물 탭 세 곳입니다(쇼츠는 영상 탭에 나오지 않아 따로 모음).
-    사용자가 그 계정에서 끈 종류(ytOff: video·short·post)의 탭은 방문하지 않습니다."""
+    """방문할 주소 (유튜브는 영상·쇼츠·게시물, ytOff 제외)"""
     p = t.get("platform")
     if t.get("kind") == "feed":
-        return []  # "내 피드"는 지원하지 않습니다(서버 테스트 계정의 피드가 되기 때문)
+        return []  # 내 피드 미지원
     handle, cid = t.get("handle") or "", t.get("channelId") or ""
     legacy = t.get("resolveUrl") if LEGACY_OK.match(t.get("resolveUrl") or "") else ""
     if not HANDLE_OK.match(handle) and not CHANNEL_OK.match(cid) and not legacy:
         return []
     h = quote(handle, safe="")
     if p == "youtube":
-        # 채널 ID를 알면 /channel/ 주소로 모읍니다(@핸들은 채널이 바꿀 수 있음). 모르면 @핸들, 그것도 없으면 옛 /c/·/user/ 주소.
-        # 채널 ID는 추가할 때(검색 결과·채널 주소) 받거나, 처음 모을 때 채널 페이지에서 읽어 적어 둡니다(remember_channel).
+        # 채널 ID > @핸들 > 옛 주소
         base = ("https://www.youtube.com/channel/" + cid) if CHANNEL_OK.match(cid) else ("https://www.youtube.com/@" + h) if handle else legacy
         off = t.get("ytOff") if isinstance(t.get("ytOff"), list) else []
         tabs = [("video", "/videos"), ("short", "/shorts"), ("post", "/posts")]
@@ -686,7 +650,7 @@ def clean_results(results) -> list:
             "handle": r["handle"] if HANDLE_OK.match(r.get("handle") or "") else "",
             "channelId": r["channelId"] if CHANNEL_OK.match(r.get("channelId") or "") else "",
             "name": _s(r.get("name"), 80), "desc": _s(r.get("desc"), 100),
-            "followers": _s(r.get("followers"), 40),   # 팔로워 수(유튜브는 구독자 수) 글자
+            "followers": _s(r.get("followers"), 40),
             "avatar": avatar if avatar.startswith("https://") else "",
         }
         if c["handle"] or c["channelId"]:
@@ -695,7 +659,7 @@ def clean_results(results) -> list:
 
 
 def clean_post(p):
-    """유튜브 게시물 자세히 보기 내용 검사(좋아요 수는 다루지 않음)."""
+    """유튜브 게시물 내용 검사"""
     if not isinstance(p, dict):
         return None
     https = lambda u: isinstance(u, str) and u.startswith("https://")
@@ -709,7 +673,7 @@ def clean_post(p):
 
 
 def post_detail_json(p) -> str:
-    """DB(items.detail)에 저장할 게시물 내용. 작성자·게시 시각은 글 줄의 author·published_at을 쓰므로 빼고 저장합니다. 내용이 없으면 빈칸."""
+    """items.detail에 저장할 JSON"""
     c = clean_post(p)
     if not c or not (c["text"] or c["images"] or c["video"]):
         return ""
@@ -717,7 +681,7 @@ def post_detail_json(p) -> str:
 
 
 def saved_post(post_id: str):
-    """DB에 저장해 둔 유튜브 게시물 자세히 보기 내용(없으면 None)."""
+    """저장해 둔 게시물 내용"""
     with get_db() as db:
         r = db.execute("SELECT author, detail FROM items WHERE id = ?", ("ytpost:" + post_id,)).fetchone()
     if not r or not r["detail"]:
@@ -730,7 +694,7 @@ def saved_post(post_id: str):
 
 
 def save_post(post_id: str, post) -> None:
-    """수집 창에서 읽어 온 게시물 내용을 DB에 저장합니다(그 글이 DB에 있을 때만). 다음부터는 바로 엽니다."""
+    """게시물 내용 저장"""
     d = post_detail_json(post)
     if d:
         with get_db() as db:
@@ -738,57 +702,55 @@ def save_post(post_id: str, post) -> None:
 
 
 class SearchCancelled(Exception):
-    """사용자가 검색을 취소함(검색창을 닫았거나 새로 검색함)."""
+    """사용자가 검색을 취소함"""
 
 
 # ---------- 작업 스레드 ----------
 class Collector:
     def __init__(self):
-        self.q = queue.PriorityQueue()   # (우선순위, 순번, 작업)  0 = 검색 등 급한 일, 1 = 수집, 2 = 자동 수집
+        self.q = queue.PriorityQueue()   # (우선순위, 순번, 작업)  0 급함 / 1 수집 / 2 자동
         self.seq = itertools.count()
         self.pw = None
-        self.ctxs = {}                   # 프로필(collect/search) → 크롬(Playwright 컨텍스트)
-        self.pages = {}                  # 창 이름('프로필:매체') → 그 매체의 기본 창
+        self.ctxs = {}                   # 프로필 → 크롬
+        self.pages = {}                  # 창 이름 → 창
         self.last_used = 0.0
-        self.curs = {}                   # 페이지 → 그 페이지의 수집 상태(스크립트가 보낸 메시지를 받음)
-        self.busy = set()                # 지금 쓰이고 있는 기본 창('프로필:매체')
-        self.depth = 0                   # 페이지 방문이 겹친 깊이(바깥 방문 중에만 급한 일을 끼워 처리)
+        self.curs = {}                   # 페이지 → 수집 상태
+        self.busy = set()                # 쓰는 중인 창
+        self.depth = 0                   # 방문 중첩 깊이
         self.lock = threading.Lock()
-        self.queued_users = set()        # 수집 대기/진행 중인 사용자
-        self.pending = {}                # 사용자 → 모을 계정(ALL 또는 계정 ID 집합). 수집 중에 들어온 요청은 여기 모았다가 이어서 처리
+        self.queued_users = set()
+        self.pending = {}                # 사용자 → 모을 계정
         self.cancel_users = set()
-        self.searches = {}               # (사용자, 검색 번호) → 대기/진행 중인 검색 작업들
-        self.cancelled_searches = OrderedDict()   # (사용자, 검색 번호) → 취소한 시각(초). 오래된 것이 앞
-        self.grid = None                 # 8분할 배치(winpos.grid). 크롬을 처음 띄울 때 정함
-        self.last_open = {}            # 매체 → 마지막으로 그 매체 페이지를 연 시각(초, 수집·검색 계정 합쳐서). SEARCH_MIN_GAP에 씀
-        self.recent = {}                 # 페이지 주소 → (마지막 수집 시각, mode, 가져온 기간(일))
+        self.searches = {}
+        self.cancelled_searches = OrderedDict()   # 취소한 검색 → 시각
+        self.grid = None                 # 8분할 배치
+        self.last_open = {}            # 매체 → 마지막으로 페이지 연 시각
+        self.recent = {}                 # 주소 → (시각, mode, 기간)
         self.login_busy = False
         self.bundles = {}
         self.thread = None
-        self.watch = None                # 멈춤 감시 스레드(_watchdog)
-        self.beat = time.time()          # 작업 스레드가 마지막으로 진전을 보인 시각(초)
-        self.in_job = 0                  # 지금 처리 중인 일의 수(겹쳐 처리 포함). 0이면 감시하지 않음
-        self.cur_profile = ""            # 마지막으로 쓴 크롬 프로필(멈췄을 때 먼저 다시 띄울 것)
-        self.between = 0.0               # 한 페이지 수집이 끝나고 다음 페이지로 넘어가는 중이면 그 시작 시각(0이면 아님)
-        self.op, self.op_at = "", 0.0    # 마지막으로 시작한 '시간 제한 없는 크롬 호출'과 그 시각(멈춤 감시 로그에 적음)
-        self.next_auto = 0.0             # 다음 자동 수집 시각(초)
+        self.watch = None
+        self.beat = time.time()          # 마지막 진전 시각
+        self.in_job = 0
+        self.cur_profile = ""
+        self.between = 0.0               # 페이지 사이 이동 시작 시각
+        self.op, self.op_at = "", 0.0    # 마지막 크롬 호출 (감시 로그용)
+        self.next_auto = 0.0
         self.visit_seq = itertools.count(1)
-        self.ig_dates = OrderedDict()    # 인스타 게시물 코드 → {"t": 게시 시각(초), "pin": 고정 게시물}
-        self.ig_pending = []             # 아직 읽지 않은 인스타 응답(이벤트 처리 중에는 읽지 않고 작업 루프에서 읽음)
+        self.ig_dates = OrderedDict()    # 인스타 코드 → 게시 시각
+        self.ig_pending = []             # 아직 안 읽은 인스타 응답
 
     # ----- 웹 요청 쪽에서 부르는 함수 -----
     def start(self):
+        """작업 스레드·감시 스레드 시작"""
         if self.thread and self.thread.is_alive():
-            return   # 이미 돌고 있음(한 프로세스에 수집기는 하나만)
+            return
         reset_running()
         last = (kv_get("lastAuto", 0) or 0) / 1000
         self.next_auto = max(last + AUTO_EVERY_MS / 1000, time.time() + AUTO_FIRST_DELAY)
-        # 관리자가 login_setup으로 로그인한 뒤 서버를 다시 켰을 수 있으니, 로그인 안 됨/모름으로 남은 매체는 켜자마자 다시 확인합니다.
+        # 로그인 안 됨/모름이면 켜자마자 재확인
         st = get_login_state()
         recheck = []
-        # X·인스타 수집용·검색용 계정: login_setup으로 로그인 창을 연 적이 없으면 창을 열지 않고 '로그인 안 됨'으로,
-        # 열었는데 로그인됨으로 확인되지 않았으면 켜자마자 확인합니다.
-        # 마지막 확인 뒤에 login_setup을 다시 했으면(로그인을 새로 했거나 계정을 바꿨을 수 있음) '로그인됨'이어도 다시 확인합니다.
         for a in ("x", "instagram", *SEARCH_ACCTS.values()):
             s = st.get(a) or {}
             if not self._profile_ready(a):
@@ -805,8 +767,7 @@ class Collector:
             self.watch.start()
 
     def request_collect(self, uid: str, mode: str, only: str = "") -> bool:
-        """수집 요청. 이미 수집 중(또는 대기 중)이면 버리지 않고 모아 두었다가, 지금 수집이 끝나면 이어서 모읍니다.
-        only: 특정 계정 ID만(계정을 새로 추가했을 때). 비우면 추적 계정 전체."""
+        """수집 요청 (수집 중이면 모았다가 이어서). only: 계정 하나만"""
         with self.lock:
             prev = self.pending.get(uid)
             self.pending[uid] = ALL if (not only or prev == ALL) else (prev or set()) | {only}
@@ -825,14 +786,14 @@ class Collector:
                 self.pending.pop(uid, None)
 
     def active_urls(self) -> set:
-        """지금 수집 창에서 모으는 중인 페이지 주소(관리 탭의 '수집 중' 표시). 다른 스레드에서 읽으므로 실패하면 빈 값."""
+        """지금 수집 중인 페이지 주소"""
         try:
             return {c.get("url") for c in list(self.curs.values()) if c.get("url") and c.get("done") is None}
         except Exception:
             return set()
 
     def queue_info(self) -> dict:
-        """관리 탭의 서버 상태: 기다리는 일 수, 수집 대기·진행 중인 사용자."""
+        """큐 상태"""
         with self.lock:
             users = sorted(self.queued_users)
         return {"queued": self.q.qsize(), "users": users, "busy": sorted(self.busy), "nextAuto": int(self.next_auto * 1000),
@@ -846,13 +807,12 @@ class Collector:
 
     @staticmethod
     def _profile_ready(acct: str) -> bool:
-        """login_setup으로 이 계정에 로그인 창을 연 적이 있는지(없으면 로그인이 안 된 것이 확실). 유튜브는 로그인이 필요 없음.
-        프로필 폴더가 있는지로는 알 수 없습니다(유튜브 검색만 해도 검색용 프로필 폴더가 생김). login_setup이 남기는 표시를 봅니다."""
+        """login_setup으로 로그인 창을 연 적이 있는지"""
         return acct_platform(acct) == "youtube" or Collector._setup_time(acct) > 0
 
     @staticmethod
     def _setup_time(acct: str) -> float:
-        """login_setup으로 이 계정 로그인 창을 마지막으로 연 시각(초). 없으면 0."""
+        """login_setup 마지막 시각(초)"""
         try:
             done = json.loads((PROFILES / key_profile(acct_key(acct)) / SETUP_MARK).read_text(encoding="utf-8"))
             return float(done.get(acct_platform(acct)) or 0) if isinstance(done, dict) else 0.0
@@ -860,19 +820,18 @@ class Collector:
             return 0.0
 
     def run_blocking(self, job: dict, timeout: float, key=None):
-        """검색·게시물 읽기처럼 결과가 필요한 작업: 큐 맨 앞에 넣고 끝날 때까지 기다립니다.
-        key=(사용자, 검색 번호)를 주면 cancel_search로 취소할 수 있습니다(취소되면 SearchCancelled)."""
+        """결과가 필요한 작업: 큐 맨 앞에 넣고 대기. key로 취소 가능"""
         job["event"] = threading.Event()
         if key:
             with self.lock:
                 self._prune_cancelled()
                 if key in self.cancelled_searches:
-                    raise SearchCancelled()   # 취소가 먼저 도착함: 큐에 넣지도 않습니다
+                    raise SearchCancelled()   # 취소가 먼저 옴
                 self.searches.setdefault(key, []).append(job)
         try:
             self.q.put((0, next(self.seq), job))
             if not job["event"].wait(timeout):
-                job["abandoned"] = True  # 아직 시작 전이면 건너뛰고, 진행 중이면 멈춥니다(기다리던 화면은 이미 오류를 받음)
+                job["abandoned"] = True  # 시작 전이면 건너뛰고, 진행 중이면 멈춤
                 raise TimeoutError("서버 수집기가 바빠서 시간 안에 끝내지 못했습니다. 잠시 뒤 다시 시도하세요.")
         finally:
             if key:
@@ -889,14 +848,13 @@ class Collector:
         return job.get("result")
 
     def cancel_search(self, uid: str, sid: str):
-        """검색 취소: 아직 시작 전인 검색은 건너뛰고, 진행 중인 검색은 다음 확인(0.25초 간격) 때 멈춥니다.
-        기다리던 웹 요청은 바로 풀어 줍니다. 같은 번호로 뒤늦게 들어오는 검색도 막습니다."""
+        """검색 취소"""
         key = (uid, sid)
         with self.lock:
             self._prune_cancelled()
             self.cancelled_searches.pop(key, None)
-            self.cancelled_searches[key] = time.time()   # 맨 뒤(가장 최근)로
-            # 아무 번호로 취소를 잔뜩 보내도 기록이 끝없이 늘지 않게: 사용자별·전체 상한
+            self.cancelled_searches[key] = time.time()
+            # 기록 상한
             mine = [k for k in self.cancelled_searches if k[0] == uid]
             for k in mine[:-SEARCH_CANCEL_PER_USER]:
                 del self.cancelled_searches[k]
@@ -914,7 +872,7 @@ class Collector:
             return bool(key) and key in self.cancelled_searches
 
     def _prune_cancelled(self):
-        """오래된 취소 기록을 지웁니다(self.lock을 잡은 채로 부름)."""
+        """오래된 취소 기록 정리 (lock 안에서)"""
         old = time.time() - SEARCH_CANCEL_KEEP
         while self.cancelled_searches and next(iter(self.cancelled_searches.values())) < old:
             self.cancelled_searches.popitem(last=False)
@@ -922,9 +880,7 @@ class Collector:
     # ----- 작업 스레드 -----
     @staticmethod
     def _ensure_proactor():
-        """Playwright는 크롬을 하위 프로세스로 띄우므로 윈도우에서는 Proactor 이벤트 루프가 필요합니다.
-        윈도우의 기본값이 이미 Proactor라서 보통은 아무것도 하지 않고, 다른 것으로 바뀌어 있을 때만 되돌립니다.
-        (이벤트 루프 정책 API는 Python 3.14부터 사용 중단 예정이라 경고는 숨기고, 없어진 버전에서는 건너뜁니다.)"""
+        """윈도우는 Proactor 이벤트 루프 필요"""
         if sys.platform != "win32":
             return
         try:
@@ -936,34 +892,30 @@ class Collector:
             pass
 
     def _loop(self):
+        """작업 루프 (자동 수집 예약 포함)"""
         self._ensure_proactor()
         while True:
             if time.time() >= self.next_auto:
                 self.next_auto = time.time() + AUTO_EVERY_MS / 1000
-                self.q.put((2, next(self.seq), {"kind": "auto"}))   # 우선순위 2: 사용자 요청보다 뒤
+                self.q.put((2, next(self.seq), {"kind": "auto"}))
             try:
                 _, _, job = self.q.get(timeout=5)
             except queue.Empty:
-                continue   # 할 일이 없어도 크롬 창은 닫지 않습니다(닫혀 있으면 다음에 쓸 때 다시 엶)
+                continue
             self._exec(job)
 
     # ----- 멈춤 감시 -----
-    # 크롬 조작 중 몇 가지(페이지 안 스크립트 실행, 창 조작 등)는 기다리는 시간 제한이 없어서, 크롬 창 하나가 응답하지 않으면
-    # 작업 스레드 전체가 멈출 수 있습니다(서버 PC에서 그 창을 닫아야 풀림). 그러면 그 프로필의 크롬을 강제로 끕니다.
-    # 막혀 있던 호출이 '창이 닫힘' 오류로 풀리고, 다음에 쓸 때 크롬을 새로 띄웁니다.
-    # - 한 페이지 수집이 끝나고 다음 페이지로 넘어가는 사이(멈춤이 실제로 생기던 곳): NEXT_STALL_S 동안 진전이 없으면.
-    #   이 사이의 오래 걸리는 정상 작업(페이지 열기·크롬 띄우기·끼워 넣은 다른 일)은 _slow로 감시에서 뺍니다.
-    # - 그 밖의 때: STALL_S 동안 진전이 없으면.
+    # 시간 제한 없는 크롬 호출에서 창이 멈추면 스레드 전체가 멈춤 → 그 프로필 크롬 강제 종료
     def _tick(self):
         self.beat = time.time()
 
     def _doing(self, what: str):
-        """시간 제한이 없는 크롬 호출 직전에 부릅니다. 그 호출에서 멈추면 멈춤 감시가 무엇에서 멈췄는지 로그에 적습니다."""
+        """시간 제한 없는 크롬 호출 기록 (감시 로그용)"""
         self.op, self.op_at = what, time.time()
 
     @contextlib.contextmanager
     def _slow(self):
-        """오래 걸릴 수 있는 정상 작업 동안은 '다음 페이지로 넘어가는 중' 감시를 쉬고, 끝나면 그때부터 다시 셉니다."""
+        """오래 걸리는 정상 작업 동안 페이지 사이 감시 쉬기"""
         saved, self.between = self.between, 0.0
         try:
             yield
@@ -973,21 +925,21 @@ class Collector:
                 self.between = time.time()
 
     def _watchdog(self):
+        """멈춤 감시 스레드"""
         kills = 0
-        my_beat = None   # 감시가 크롬을 끈 뒤 직접 넣은 시각(작업 스레드의 진전과 구별)
-        since = 0.0      # 작업 스레드가 마지막으로 진전을 보인 시각(로그에 처음 멈춘 때부터의 시간을 적음)
+        my_beat = None
+        since = 0.0
         while True:
             time.sleep(WATCH_EVERY)
             try:
                 now, nxt = time.time(), self.between > 0
                 if self.in_job <= 0 or now - self.beat < (NEXT_STALL_S if nxt else STALL_S):
-                    # 작업 스레드가 실제로 진전을 보였을 때(또는 할 일이 없을 때)만 처음부터 다시 셉니다.
                     if self.in_job <= 0 or self.beat != my_beat:
                         kills, my_beat = 0, None
                     continue
                 if kills == 0:
                     since = self.beat
-                # 처음에는 쓰던 프로필만(다음 페이지로 넘어가는 중이면 수집용), 그래도 계속 멈춰 있으면 두 프로필 모두
+                # 처음엔 쓰던 프로필만, 계속 멈추면 둘 다
                 if kills:
                     targets = [PROFILE_COLLECT, PROFILE_SEARCH]
                 elif nxt:
@@ -1003,17 +955,18 @@ class Collector:
                     n = kill_profile_chrome(prof)
                     log.warning("  %s 프로필 크롬 %s", prof, f"{n}개 종료" if n else "을 찾지 못함")
                 kills += 1
-                self.beat = my_beat = time.time()   # 정리될 시간을 줍니다
+                self.beat = my_beat = time.time()
             except Exception:
                 log.exception("멈춤 감시 오류")
 
     def _exec(self, job):
+        """작업 하나 실행"""
         if job.get("abandoned"):
-            return  # 기다리던 웹 요청이 이미 시간 초과로 끝났습니다
+            return  # 이미 시간 초과
         self.last_used = time.time()
         self.in_job += 1
         self._tick()
-        saved, self.between = self.between, 0.0   # 페이지 사이에 끼워 넣은 일(검색 등)은 오래 걸릴 수 있음: 끝난 뒤 다시 셈
+        saved, self.between = self.between, 0.0
         try:
             kind = job["kind"]
             if kind == "collect":
@@ -1021,13 +974,13 @@ class Collector:
             elif kind == "auto":
                 self._auto()
             elif kind == "search":
-                self._search_batch(job)   # 다른 매체의 검색도 큐에서 함께 가져와 동시에 진행
+                self._search_batch(job)
             elif kind == "post":
                 job["result"] = self._post(job["url"])
             elif kind == "login":
                 self._check_login(job["platforms"])
         except ValueError as e:
-            log.info("%s: %s", job.get("kind"), e)  # 예상된 안내(로그인 필요 등): 오류 내용만 짧게
+            log.info("%s: %s", job.get("kind"), e)  # 예상된 안내
             job["error"] = str(e)
         except Exception as e:
             log.exception("수집 작업 오류: %s", job.get("kind"))
@@ -1044,8 +997,7 @@ class Collector:
                 job["event"].set()
 
     def _conflicts(self, job) -> bool:
-        """이 일이 써야 하는 창이 지금 바깥에서 하던 일에 쓰이는 중인지. 그러면 새 창을 더 열지 않고, 그 일이 끝난 뒤로 미룹니다
-        (창 수를 8개로 고정). 예: 검색용 계정 로그인 확인 중에 같은 매체 검색, 게시물 탭을 모으거나 다른 게시물을 읽는 중에 게시물 읽기."""
+        """쓸 창이 사용 중인지 (사용 중이면 미룸)"""
         k = job.get("kind")
         if k == "search":
             return page_key(PROFILE_SEARCH, job.get("platform") or "") in self.busy
@@ -1054,8 +1006,7 @@ class Collector:
         return False
 
     def _run_urgent(self, upto: int = 0) -> int:
-        """수집 중간에 들어온 급한 일을 먼저 처리합니다. upto=0: 검색 등만, upto=1: 사용자 수집 요청까지.
-        쓸 창이 지금 쓰이는 일은 미뤄 둡니다(_conflicts). 처리한 일의 수를 돌려줍니다."""
+        """급한 일 먼저 처리. upto=1이면 사용자 수집까지"""
         held, done = [], 0
         while True:
             try:
@@ -1076,14 +1027,14 @@ class Collector:
             return bool(self.q.queue) and self.q.queue[0][0] == 0
 
     def _serve_side_jobs(self):
-        """페이지를 오래 수집하는 도중에 들어온 급한 일(검색·게시물·로그인 확인)을 바로 처리합니다."""
+        """수집 도중 들어온 급한 일 처리"""
         if self._has_urgent():
             self._run_urgent(0)
 
     @staticmethod
     def _friendly(e: Exception) -> str:
         if isinstance(e, ValueError):
-            return str(e)  # 직접 만든 안내 문구는 그대로 보여 줍니다
+            return str(e)
         m = str(e)
         if "ProcessSingleton" in m or "user data directory is already in use" in m.lower():
             return "테스트 계정 크롬 프로필이 다른 창에서 쓰이고 있습니다. login_setup으로 연 크롬 창을 닫아 주세요."
@@ -1099,14 +1050,14 @@ class Collector:
         return self.bundles[platform]
 
     def _launch(self, profile: str):
-        """크롬 프로필(collect/search)로 크롬을 띄웁니다. (테스트에서는 이 함수를 바꿔 씁니다)"""
+        """크롬 띄우기"""
         d = PROFILES / profile
         d.mkdir(parents=True, exist_ok=True)
         if not self.ctxs:
-            # 두 크롬이 같은 배율이어야 칸이 맞으므로, 떠 있는 크롬이 없을 때만 화면을 다시 잽니다(해상도를 바꿨을 때 등).
+            # 떠 있는 크롬이 없을 때만 화면 재측정
             self.grid = winpos.grid()
         if self.grid:
-            # 8분할: 칸 크기 창 + 페이지가 1000×800을 보도록 낮춘 화면 배율. 처음 뜨는 창은 그 프로필의 첫 칸에.
+            # 8분할 칸에 맞춤
             x, y, w, h = self.grid["cells"][min(SLOTS.values()) if profile == PROFILE_COLLECT else SLOTS[page_key(profile, "youtube")]]
             args = [a for a in CHROME_ARGS if not a.startswith("--window-size=")] + [
                 f"--force-device-scale-factor={self.grid['scale']}", f"--window-size={w},{h}", f"--window-position={x},{y}"]
@@ -1123,7 +1074,7 @@ class Collector:
                 raise
             log.warning("설치된 크롬으로 띄우지 못해 Playwright 기본 브라우저로 시도합니다: %s", str(e).splitlines()[0])
             ctx = self.pw.chromium.launch_persistent_context(**kw)
-        winpos.tuck(snap, move=not self.grid)   # 서버 PC에서 하던 작업을 가리지 않게 맨 뒤로(8분할이 아니면 구석으로도)
+        winpos.tuck(snap, move=not self.grid)   # 맨 뒤로
         return ctx
 
     def _context(self, profile: str):
@@ -1135,17 +1086,16 @@ class Collector:
         if ctx is None:
             with self._slow():
                 ctx = self._launch(profile)
-            # 수집 스크립트의 메시지는 어느 페이지에서 왔는지와 함께 받습니다(한 프로필에 매체별 창이 여러 개).
             ctx.expose_binding("__snsBridge", lambda source, raw: self._on_msg(source.get("page"), raw))
             ctx.add_init_script(VISIBLE_JS)
             ctx.on("close", lambda *_: self._forget_profile(profile, ctx))
             if profile == PROFILE_COLLECT:
-                ctx.on("requestfinished", self._ig_on_finished)   # 인스타 게시 날짜(수집 창만. 다 받은 인스타 응답만 골라 둠)
+                ctx.on("requestfinished", self._ig_on_finished)   # 인스타 게시 날짜 (수집 창만)
             self.ctxs[profile] = ctx
         return ctx
 
     def _forget_profile(self, profile: str, ctx=None):
-        """프로필의 크롬이 닫혔을 때: 그 크롬과 그 안의 창 기록을 지웁니다(다시 쓸 때 새로 띄움)."""
+        """프로필 크롬이 닫힘 → 기록 삭제"""
         if ctx is None or self.ctxs.get(profile) is ctx:
             self.ctxs.pop(profile, None)
         for k in [k for k in self.pages if key_profile(k) == profile]:
@@ -1153,7 +1103,7 @@ class Collector:
 
     @staticmethod
     def _ctx_alive(ctx) -> bool:
-        """크롬이 아직 살아 있는지(창 하나만 닫힌 것과, 크롬 자체가 꺼진 것을 구별)."""
+        """크롬이 살아 있는지"""
         try:
             ctx.cookies("https://www.youtube.com")
             return True
@@ -1161,7 +1111,7 @@ class Collector:
             return False
 
     def _new_window(self, ctx):
-        """프로필 안에 새 창을 엽니다. 탭이 아니라 창으로 열어, 다른 매체의 창이 뒤로 숨어 화면 그리기(스크롤 불러오기)가 멈추지 않게 합니다."""
+        """새 창 (탭이 아니라 창)"""
         snap = winpos.snapshot()
         base = next((pg for pg in ctx.pages if not pg.is_closed()), None)
         if base is not None:
@@ -1181,12 +1131,12 @@ class Collector:
             except Exception as e:
                 log.info("새 창을 열지 못해 새 탭으로 엽니다: %s", str(e).splitlines()[0][:120])
         self._doing("새 탭 열기")
-        page = ctx.new_page()   # 창이 하나도 없으면 새 창으로 열림
+        page = ctx.new_page()
         winpos.tuck(snap, move=not self.grid)
         return page
 
     def _place(self, key: str, page):
-        """8분할이면 그 창을 정해 둔 칸(SLOTS)에 놓습니다. 크롬에 직접 시키므로(창 위치 바꾸기) 페이지는 아무것도 모릅니다."""
+        """창을 8분할 칸에 놓기"""
         slot = SLOTS.get(key)
         if not self.grid or slot is None or slot >= len(self.grid["cells"]):
             return
@@ -1196,7 +1146,7 @@ class Collector:
             cdp = page.context.new_cdp_session(page)
             try:
                 wid = cdp.send("Browser.getWindowForTarget")["windowId"]
-                cdp.send("Browser.setWindowBounds", {"windowId": wid, "bounds": {"windowState": "normal"}})   # 최대화·최소화돼 있으면 풀어야 옮겨짐
+                cdp.send("Browser.setWindowBounds", {"windowId": wid, "bounds": {"windowState": "normal"}})   # 최대화 풀어야 옮겨짐
                 cdp.send("Browser.setWindowBounds", {"windowId": wid, "bounds": {"left": x, "top": y, "width": w, "height": h}})
             finally:
                 try:
@@ -1208,10 +1158,7 @@ class Collector:
 
     # ----- 인스타 게시 날짜(응답 읽기) -----
     def _ig_on_finished(self, req):
-        """인스타 화면의 요청 중 게시물 데이터가 있을 만한 것을, 응답을 끝까지 다 받은 뒤에만 기억해 둡니다(내용은 작업 루프에서 읽음).
-        예전에는 응답 머리만 온 때('response')에 기억했다가 내용을 읽었는데, 다음 페이지로 넘어가며 끊긴 요청이나
-        끝나지 않는 요청은 내용 읽기(r.text())가 끝없이 기다려 수집기 전체가 멈췄습니다('다음 페이지 준비 중'에서 멈춤,
-        서버 PC에서 크롬 창을 닫아야 풀림). 다 받은 응답만 읽으면 기다릴 일이 없습니다."""
+        """다 받은 인스타 응답만 기억"""
         try:
             if len(self.ig_pending) < 300 and "instagram.com/" in req.url and req.resource_type in ("xhr", "fetch", "document"):
                 self.ig_pending.append(req)
@@ -1219,8 +1166,7 @@ class Collector:
             pass
 
     def _ig_pump(self):
-        """기억해 둔 인스타 응답에서 게시 날짜를 읽어, 수집 스크립트에 알려 주고 날짜 없이 저장된 글도 채웁니다.
-        (수집·검색·로그인 확인의 기다리는 반복마다 불리므로, 멈춤 감시의 '진전 있음' 표시도 여기서 합니다)"""
+        """기억한 인스타 응답에서 게시 날짜 읽기 (+ 진전 표시)"""
         self._tick()
         if not self.ig_pending:
             return
@@ -1232,7 +1178,7 @@ class Collector:
                 r = req.response()
                 if r is None or r.status != 200:
                     continue
-                body = r.text()   # 크롬이 이미 다 받은 내용을 읽기만 합니다(사이트로 새 요청을 보내지 않음)
+                body = r.text()   # 이미 받은 내용 읽기만
             except Exception:
                 continue
             if len(body) > 8_000_000:
@@ -1248,7 +1194,7 @@ class Collector:
         if not new:
             return
         for page, cur in list(self.curs.items()):
-            if (cur.get("acct") or cur["platform"]) == "instagram":   # 수집 창만(검색 창은 게시물 날짜가 필요 없음)
+            if (cur.get("acct") or cur["platform"]) == "instagram":   # 수집 창만
                 try:
                     if not page.is_closed():
                         self._doing("인스타 창에 게시 날짜 전달(페이지 스크립트)")
@@ -1262,8 +1208,7 @@ class Collector:
 
     # ----- 페이지 상태 -----
     def _gone(self, h) -> str:
-        """수집 스크립트가 아직 페이지에 있는지 몇 초마다 확인합니다. 페이지가 통째로 다른 곳(로그인 화면 등)으로
-        이동해 스크립트가 사라졌으면, 시간 한도(최대 8분)까지 기다리지 않도록 이유를 돌려줍니다."""
+        """스크립트가 사라졌는지 확인 → 이유 (없으면 빈칸)"""
         now = time.time()
         if now - h.get("checked", now) < ALIVE_EVERY:
             h.setdefault("checked", now)
@@ -1274,7 +1219,7 @@ class Collector:
             self._doing(f"{h.get('acct') or h['platform']} 창 살아 있는지 확인(페이지 스크립트)")
             alive = page.evaluate(ALIVE_JS)
         except Exception:
-            h["miss"] = h.get("miss", 0) + 1   # 페이지가 바뀌는 순간에는 확인이 실패할 수 있어 몇 번 더 봅니다
+            h["miss"] = h.get("miss", 0) + 1   # 페이지 바뀌는 순간엔 실패할 수 있음
             if h["miss"] < 3:
                 return ""
             alive = False
@@ -1289,7 +1234,7 @@ class Collector:
         return "페이지가 다른 주소로 이동해 수집이 끊겼습니다: " + url[:120]
 
     def _load(self, page, url: str):
-        """페이지를 엽니다(최대 45초 + 로딩 마무리 10초). 오래 걸릴 수 있는 정상 작업이라 '다음 페이지로 넘어가는 중' 감시에서 뺍니다."""
+        """페이지 열기"""
         with self._slow():
             page.goto(url, wait_until="domcontentloaded", timeout=45000)
             try:
@@ -1299,7 +1244,7 @@ class Collector:
 
     @staticmethod
     def _halt(page):
-        """끝나지 않은 수집 스크립트를 멈춥니다(멈추기·시간 초과·이동). 빈 페이지로 옮겨 스크롤을 끝냅니다."""
+        """스크립트 멈추기 (빈 페이지로)"""
         try:
             if not page.is_closed():
                 page.goto("about:blank", timeout=5000)
@@ -1307,19 +1252,18 @@ class Collector:
             pass
 
     def _page(self, key: str, retry: bool = True):
-        """그 매체의 기본 창('프로필:매체'). 없거나 닫혔으면, 프로필 안에서 아무 매체도 쓰지 않는 창(크롬을 켤 때 뜬 첫 창 등)을
-        쓰고, 그것도 없으면 새 창을 엽니다."""
+        """매체의 기본 창 (없으면 남는 창이나 새 창)"""
         ctx = self._context(key_profile(key))
         try:
             page = self.pages.get(key)
             if page is None or page.is_closed():
-                used = set(self.pages.values()) | set(self.curs)   # 다른 매체의 기본 창, 잠깐 쓰는 창
+                used = set(self.pages.values()) | set(self.curs)
                 page = next((pg for pg in ctx.pages if not pg.is_closed() and pg not in used), None) or self._new_window(ctx)
                 self.pages[key] = page
                 self._place(key, page)
             return page
         except Exception as e:
-            # 서버 PC에서 누가 크롬을 직접 닫으면, 수집기는 다음에 쓸 때야 알게 됩니다. 버리고 새로 띄웁니다.
+            # 누가 크롬을 닫았으면 새로
             if retry and is_closed_error(e):
                 log.info("%s 크롬 창이 닫혀 있어 다시 엽니다.", key)
                 self._drop(key)
@@ -1327,12 +1271,11 @@ class Collector:
             raise
 
     def _side_page(self, key: str):
-        """그 매체의 기본 창이 쓰이는 중일 때 잠깐 쓸 새 창(쓰고 나면 닫음)."""
+        """잠깐 쓸 새 창"""
         return self._new_window(self._context(key_profile(key)))
 
     def _drop(self, key: str):
-        """그 매체의 기본 창을 버립니다. 크롬 자체가 꺼졌으면 프로필의 크롬도 버립니다(같은 프로필의 다른 매체 창은,
-        크롬이 살아 있으면 건드리지 않음: 서버 PC에서 창 하나만 닫아도 다른 매체 수집이 끊기지 않게)."""
+        """기본 창 버리기 (크롬이 꺼졌으면 프로필도)"""
         page = self.pages.pop(key, None)
         if page is not None:
             try:
@@ -1354,7 +1297,7 @@ class Collector:
 
 
     def _on_msg(self, page, raw: str):
-        """수집 스크립트가 보낸 메시지(확장 시절 background로 가던 것)."""
+        """수집 스크립트 메시지"""
         cur = self.curs.get(page)
         if not cur:
             return
@@ -1363,21 +1306,18 @@ class Collector:
         except Exception:
             return
         if m.get("_v") != cur["visit"]:
-            return  # 같은 창의 이전 방문(이전 페이지)이 늦게 보낸 메시지: 이번 방문 것으로 치지 않습니다
+            return  # 이전 방문 메시지 무시
         t = m.get("type")
         if t == "items" and cur.get("save") and isinstance(m.get("items"), list):
             cur["added"] += save_items(m["items"], cur["via"], self.ig_dates if cur["platform"] == "instagram" else None)
         elif t == "autoDone":
             cur["done"] = m
         elif t == "login" and isinstance(m.get("loggedIn"), bool):
-            set_login(cur.get("acct") or cur["platform"], m["loggedIn"])   # 수집용·검색용 계정을 따로 기록
+            set_login(cur.get("acct") or cur["platform"], m["loggedIn"])
             cur["login"] = m["loggedIn"]
 
     def _visit(self, platform, url, cfg, via="", limit=30, save=False, cancel=None, until_login=False, retry=True, key=None):
-        """페이지를 열고 수집 스크립트를 넣은 뒤, 스크립트가 '끝'을 알릴 때까지 기다립니다.
-        도중에 크롬 창이 닫히면 한 번만 새 창으로 다시 시도합니다.
-        그 매체의 기본 창이 다른 일에 쓰이는 중이면(수집 도중 끼워 넣은 로그인 확인 등) 새 창에서 하고 닫습니다.
-        key: 쓸 창('프로필:매체'). 비우면 수집용 프로필의 그 매체 창."""
+        """페이지 열고 스크립트가 끝날 때까지 대기 (닫히면 한 번 재시도)"""
         key = key or page_key(PROFILE_COLLECT, platform)
         side = key in self.busy
         try:
@@ -1412,7 +1352,7 @@ class Collector:
                 if until_login and cur["login"] is not None:
                     break
                 if self.depth == 1:
-                    self._serve_side_jobs()   # 오래 걸리는 수집 도중에도 검색 등은 바로 처리
+                    self._serve_side_jobs()   # 도중에도 검색 등 처리
                     if cur["done"] is not None:
                         break
                 self._ig_pump()
@@ -1425,7 +1365,7 @@ class Collector:
             self.depth -= 1
             self.curs.pop(page, None)
             if not side and cur["done"] is None and not (until_login and cur["login"] is not None):
-                self._halt(page)   # 끝나지 않은 스크립트(멈추기·시간 초과)가 뒤에서 계속 스크롤하지 않게
+                self._halt(page)
             if side:
                 try:
                     self._doing(f"{key} 임시 창 닫기")
@@ -1436,16 +1376,14 @@ class Collector:
                 self.busy.discard(key)
 
     # ----- 여러 줄 동시 수집 -----
-    # 수집 창마다(= 줄마다) 페이지를 하나씩 동시에 엽니다: 유튜브 영상·쇼츠·게시물, X, 인스타.
-    # 한 줄 안에서는 한 페이지씩, 페이지 사이에 쉬는 시간을 둡니다. X·인스타는 줄이 하나라 사이트 입장에서는 이전과 같은 속도이고,
-    # 유튜브는 탭 셋이 동시에 돌아 요청이 겹칠 수 있습니다(로그인 없이 화면용 데이터 요청으로 모아 부담이 적음).
+    # 줄(수집 창)마다 동시에, 줄 안에서는 한 페이지씩
     @staticmethod
     def _gap(lane: str) -> float:
         platform = lane.split(".", 1)[0]
         return random.uniform(1.5, 3.0) if platform == "instagram" else random.uniform(1.0, 2.0) if platform == "x" else random.uniform(0.4, 0.8)
 
     def _remember_channel(self, url, vias, res):
-        """수집 스크립트가 알려 준 채널 ID·지금 @핸들을 계정에 적어 둡니다(remember_channel). 옮긴 새 주소도 '방금 모음'으로 표시합니다."""
+        """채널 ID 기록"""
         try:
             d = (res or {}).get("done") or {}
             new_url = remember_channel(url, vias, str(d.get("channelId") or ""), str(d.get("channelHandle") or ""))
@@ -1455,8 +1393,7 @@ class Collector:
             log.exception("채널 ID 기억 오류: %s", url)
 
     def _begin(self, platform, url, cfg, via, save):
-        """페이지를 열고 수집 스크립트를 넣기만 합니다(끝날 때까지 기다리지 않음). 기다리기는 _run_lanes가 합니다.
-        수집은 수집용 프로필(collect)의 그 페이지 창에서 합니다(유튜브는 영상·쇼츠·게시물 탭마다 창이 따로)."""
+        """페이지 열고 스크립트 넣기만 (대기는 _run_lanes)"""
         key = page_key(PROFILE_COLLECT, lane_of(platform, url))
         for attempt in (0, 1):
             page = self._page(key)
@@ -1469,7 +1406,7 @@ class Collector:
                 self._load(page, url)
                 h = {"page": page, "cur": cur, "platform": platform, "pk": key, "checked": time.time()}
                 if url.endswith("/shorts") and "/shorts" not in (page.url or ""):
-                    # 쇼츠 탭이 없는 채널: 유튜브가 채널 첫 화면으로 보냄. 그 화면을 쇼츠로 잘못 모으지 않고 바로 끝냅니다.
+                    # 쇼츠 탭 없는 채널
                     cur["done"] = {"type": "autoDone", "found": 0, "sent": 0, "why": "목록 끝(쇼츠 탭 없음)"}
                     return h
                 self._doing(f"{key} 창에 수집 스크립트 넣기")
@@ -1485,7 +1422,7 @@ class Collector:
                 raise
 
     def _ready_at(self, t) -> float:
-        """이 페이지를 다시 열어도 되는 시각(초): 마지막으로 모은 뒤 매체별 최소 간격(USER_MIN_GAP_MS)."""
+        """다시 열어도 되는 시각(초)"""
         last = self.recent.get(t["url"])
         return (last[0] + USER_MIN_GAP_MS.get(t["p"], 0)) / 1000 if last else 0.0
 
@@ -1498,11 +1435,7 @@ class Collector:
             return bool(self.q.queue) and self.q.queue[0][0] <= upto
 
     def _run_lanes(self, tasks, limit, on_done, feed=None, on_drop=None, progress=None, yield_to_users=False):
-        """수집 창별 줄(lane: 유튜브 영상·쇼츠·게시물, X, 인스타)을 동시에 돌립니다.
-        끝난 페이지마다 on_done(task, 결과 dict 또는 예외, 시작 시각)을 부릅니다.
-        feed(): 도는 중에 새로 끼워 넣을 페이지들(다른 사용자가 누른 수집 등)을 돌려줍니다.
-        task["owners"]가 있으면(사용자 수집) 멈추기를 누른 사용자는 on_drop(task, owner)으로 빼고, 남은 사용자가 없으면 그 페이지를 멈춥니다.
-        yield_to_users: 사용자가 누른 수집이 들어오면 새 페이지를 열지 않고 그것부터 처리(자동 수집용)."""
+        """수집 줄 동시 진행. 끝난 페이지마다 on_done(task, 결과, 시작 시각)"""
         lanes, active, next_at = {}, {}, {}
 
         def add(ts):
@@ -1512,7 +1445,7 @@ class Collector:
                 next_at.setdefault(lane, 0.0)
 
         def give_up(platform, err):
-            """이 매체는 더 해도 소용없음(크롬 없음·로그인 풀림): 그 매체의 남은 페이지(유튜브면 모든 탭 줄)를 열지 않고 끝냅니다."""
+            """이 매체 남은 페이지 포기"""
             for lane in [ln for ln in lanes if ln.split(".", 1)[0] == platform]:
                 for rest in lanes.pop(lane, []):
                     on_done(rest, err, now_ms())
@@ -1531,14 +1464,14 @@ class Collector:
             return not keep
 
         add(tasks)
-        self.depth += 1   # 이 안에서 끼워 처리하는 검색 등은 다시 끼워 넣지 않게
+        self.depth += 1
         try:
             while True:
                 if feed:
                     add(feed())
                 if not lanes and not active:
                     break
-                # 멈추기를 누른 사용자의 페이지 빼기(같은 페이지를 기다리는 다른 사용자가 있으면 계속)
+                # 멈추기 누른 사용자 빼기
                 for p in list(lanes):
                     lanes[p] = [t for t in lanes[p] if not dropped(t)]
                     if not lanes[p]:
@@ -1546,37 +1479,37 @@ class Collector:
                 for p, (t, h, t0, _) in list(active.items()):
                     if dropped(t):
                         self._end(h)
-                        self._halt(h["page"])   # 멈추기: 그 페이지의 스크롤도 바로 끝냅니다
+                        self._halt(h["page"])
                         del active[p]
                         on_done(t, {"cancelled": True, **h["cur"]}, t0)
                         next_at[p] = time.time() + self._gap(p)
                 hold = yield_to_users and self._has_job(1)
                 if hold and not active:
-                    if not self._run_urgent(upto=1):   # 사용자가 직접 누른 수집·검색이 먼저입니다
-                        time.sleep(0.1)                # (미뤄 둔 일만 남았으면 헛돌지 않게)
+                    if not self._run_urgent(upto=1):   # 사용자 요청 먼저
+                        time.sleep(0.1)
                     continue
                 now = time.time()
                 for p in list(lanes):
                     if hold or p in active or now < next_at[p]:
                         continue
-                    # 최소 간격이 아직 안 지난 페이지는 두고, 이 매체 줄에서 지금 열 수 있는 다음 페이지부터 엽니다.
+                    # 최소 간격 지난 페이지부터
                     k = next((k for k, x in enumerate(lanes[p]) if self._ready_at(x) <= now), None)
                     if k is None:
                         continue
                     t = lanes[p].pop(k)
-                    t["started"] = True   # 이제부터는 방문 계획(cfg)을 바꿀 수 없음
+                    t["started"] = True
                     if not lanes[p]:
                         del lanes[p]
                     try:
                         h = self._begin(t["p"], t["url"], t["cfg"], t["via"], True)
                         active[p] = (t, h, now_ms(), time.time() + limit)
-                        self.between = 0.0   # 다음 페이지로 넘어감
+                        self.between = 0.0
                     except Exception as e:
                         log.exception("페이지 수집 오류: %s", t["url"])
                         on_done(t, e, now_ms())
                         next_at[p] = time.time() + self._gap(p)
                         msg = self._friendly(e)
-                        if "프로필" in msg or "크롬을 찾지" in msg:   # 이 매체는 더 해도 소용없음
+                        if "프로필" in msg or "크롬을 찾지" in msg:   # 더 해도 소용없음
                             give_up(t["p"], e)
                 self._ig_pump()
                 for p, (t, h, t0, deadline) in list(active.items()):
@@ -1591,12 +1524,12 @@ class Collector:
                             res = dict(cur)
                         self._end(h)
                         if cur["done"] is None and not closed:
-                            self._halt(h["page"])   # 시간 초과·이동: 남은 스크립트를 멈춥니다
+                            self._halt(h["page"])
                         del active[p]
-                        self.between = time.time()   # 한 페이지가 끝남: 다음 페이지로 넘어갈 때까지 멈춤을 빨리 알아챕니다
+                        self.between = time.time()
                         on_done(t, res, t0)
                         next_at[p] = time.time() + self._gap(p)
-                        if gone and "로그인이 풀려" in gone:   # 로그인이 풀린 매체는 남은 페이지를 열지 않습니다(로그아웃 상태로 계속 여는 것도 봇처럼 보임)
+                        if gone and "로그인이 풀려" in gone:   # 로그인 풀린 매체는 중단
                             give_up(t["p"], ValueError(gone))
                 if progress:
                     now = time.time()
@@ -1605,7 +1538,7 @@ class Collector:
                 pump = next((a[1]["page"] for a in active.values() if not a[1]["page"].is_closed()), None)
                 if pump is not None:
                     try:
-                        pump.wait_for_timeout(250)   # 이 사이에 모든 창의 수집 스크립트 메시지를 받습니다
+                        pump.wait_for_timeout(250)
                     except Exception:
                         time.sleep(0.05)
                 else:
@@ -1620,11 +1553,11 @@ class Collector:
 
     # ----- 로그인 상태 -----
     def _ensure_login(self, platforms):
-        """수집 전에, 오래된(또는 모르는) X·인스타 테스트 계정 로그인 상태를 다시 확인합니다."""
+        """오래된 로그인 상태 재확인"""
         st, now, todo = get_login_state(), now_ms(), []
         for p in platforms:
             if p == "youtube":
-                continue  # 유튜브 채널은 로그인 없이도 보입니다
+                continue
             s = st.get(p) or {}
             age = now - (s.get("at") or 0)
             if age < (LOGIN_OK_MS if s.get("loggedIn") is True else LOGIN_BAD_MS):
@@ -1635,14 +1568,13 @@ class Collector:
 
     # ----- 작업 종류별 -----
     def _collect(self, job):
-        """사용자 수집. 여러 사용자가 동시에 누르면 한꺼번에 처리합니다: 대기 중인 사용자의 페이지도 비어 있는 매체 줄에 바로 끼워 넣고,
-        같은 페이지를 여러 사용자가 원하면 한 번만 방문해서 같이 씁니다. 끝났을 때 그사이 들어온 요청(새로 추가한 계정 등)이 있으면 이어서 모읍니다."""
-        batch = {}       # uid → 이 사용자의 진행 상황
-        by_url = {}      # 주소 → 이번 묶음에서 아직 안 끝난 페이지(같은 페이지 함께 쓰기)
-        extra = []       # 도는 중에 새로 생긴 페이지
+        """사용자 수집. 여러 사용자 요청을 한 묶음으로, 같은 페이지는 한 번만"""
+        batch = {}       # uid → 진행 상황
+        by_url = {}      # 주소 → 진행 중 페이지
+        extra = []       # 도중에 추가된 페이지
 
         def finish(ctx):
-            """사용자의 페이지가 다 끝났을 때: 결과를 적고, 그사이 들어온 요청이 있으면 이어서 준비합니다."""
+            """사용자 수집 끝 (이어서 할 요청이 있으면 준비)"""
             if ctx.get("final"):
                 return
             msg = self._collect_message(ctx)
@@ -1662,6 +1594,7 @@ class Collector:
                 set_status(ctx["uid"], running=False, paused=False, closed=False, lastRun=now_ms(), message=msg)
 
         def prepare(uid, mode) -> list:
+            """사용자 수집 준비 → 페이지 목록"""
             with self.lock:
                 want = self.pending.pop(uid, None)
                 stopped = uid in self.cancel_users
@@ -1678,7 +1611,7 @@ class Collector:
             return new
 
         def extend(ctx, want) -> list:
-            """ctx 사용자의 모을 페이지를 더합니다(처음 준비할 때, 그리고 수집 중에 계정을 새로 추가했을 때)."""
+            """모을 페이지 추가"""
             uid, mode = ctx["uid"], ctx["mode"]
             new = []
             try:
@@ -1692,7 +1625,7 @@ class Collector:
                 if not ctx["total"]:
                     set_status(uid, running=True, closed=False, paused=False, message="수집 준비 중…")
                 first = len(ctx["targets"])
-                # 숨긴 그룹의 계정은 모으지 않습니다(숨기는 동안 사이트 방문을 줄여 테스트 계정이 봇으로 보일 위험을 낮춤).
+                # 숨긴 계정 제외
                 hidden = [t for t in tracked if t.get("hidden") is True]
                 ctx["hidden"] = ctx.get("hidden", 0) + len(hidden)
                 tracked = [t for t in tracked if t.get("hidden") is not True]
@@ -1702,23 +1635,21 @@ class Collector:
                     p = t.get("platform")
                     if p not in PLATFORMS or settings.get(p) is False:
                         continue
-                    # 유튜브 채널은 로그인 없이도 보이므로 건너뛰지 않습니다. X·인스타는 로그인해야 글이 보입니다.
+                    # X·인스타는 로그인 필요
                     if p != "youtube" and (logins.get(p) or {}).get("loggedIn") is False:
                         ctx["skipped"].add(p)
                         continue
                     who = ("@" + t["handle"]) if t.get("handle") else t.get("channelId", "")
                     days = t["days"] if t.get("days") in (7, 14, 30, 60) else st["windowDays"]
                     for url in page_urls(t):
-                        if url not in ctx["urls"]:   # 이미 이번에 모으고 있는 페이지는 다시 넣지 않음
+                        if url not in ctx["urls"]:
                             ctx["urls"].add(url)
                             ctx["targets"].append((who, url, p, t["id"], days))
                 for i, (who, url, p, via, days) in list(enumerate(ctx["targets"]))[first:]:
                     kind = " 영상" if url.endswith("/videos") else " 쇼츠" if url.endswith("/shorts") else " 게시물" if url.endswith("/posts") else ""
                     owner = {"ctx": ctx, "i": i, "via": via, "label": who + kind, "days": days}
                     last = self.recent.get(url)
-                    # 사용자가 직접 누른 수집(deep)은 건너뛰지 않습니다(새 글을 빨리 확인하려고 누르는 경우).
-                    # 대신 같은 페이지를 너무 자주 열지 않게, 마지막으로 모은 뒤 매체별 최소 간격(USER_MIN_GAP_MS)이 지나야 엽니다(_ready_at).
-                    # 방금 모은 페이지라도 '이미 모은 글에서 멈추기' 덕분에 대개 첫 화면만 보고 끝나 부담이 적습니다.
+                    # 사용자 수집은 건너뛰지 않음 (최소 간격만)
                     if last and not ctx["deep"] and now_ms() - last[0] < RECENT_ANY_MS:
                         ctx["detail"][i] = f"{owner['label']}: 방금 모아서 건너뜀"
                         continue
@@ -1727,9 +1658,7 @@ class Collector:
                     same = by_url.get(url)
                     since_ms = now_ms() - days * DAY_MS
                     if same and same["days"] >= days and same["cfg"]["mode"] == mode:
-                        # 다른 사용자가 이미 요청한 같은 페이지: 한 번만 방문해서 같이 씁니다.
-                        # 단, 먼저 요청한 사람 기준으로 '이미 모은 글에서 멈춤'인데 이 사용자는 처음부터 다시 모아야 하면
-                        # (예: 이 사용자만 '글 모두 삭제'를 눌렀음), 아직 시작 전이면 계획을 '끝까지'로 바꾸고, 이미 방문 중이면 따로 모읍니다.
+                        # 같은 페이지는 같이 씀 (처음부터 모아야 하면 계획 변경)
                         if not same["stop"] or cover_plan(url, via, since_ms, st["cleared"])[0]:
                             same["owners"].append(owner)
                             continue
@@ -1778,7 +1707,7 @@ class Collector:
                 if not res.get("cancelled"):
                     self.recent[t["url"]] = (now_ms(), t["cfg"]["mode"], t["days"])
                     others = sorted({o["via"] for o in t["owners"]} - {t["via"]})
-                    if others:   # 같은 페이지를 다른 계정 ID로 추적하는 사용자에게도 글을 연결합니다
+                    if others:   # 다른 계정 ID에도 연결
                         link_vias(t["via"], others)
                     if t["p"] == "youtube":
                         self._remember_channel(t["url"], {t["via"], *others}, res)
@@ -1790,7 +1719,7 @@ class Collector:
 
         def feed():
             out, extra[:] = list(extra), []
-            # 수집 중에 같은 사용자가 계정을 새로 추가했으면 지금 묶음에 바로 더합니다(끝날 때까지 기다리지 않음).
+            # 도중에 추가한 계정
             for ctx in list(batch.values()):
                 if ctx.get("final") or ctx["left"] <= 0:
                     continue
@@ -1798,7 +1727,7 @@ class Collector:
                     want = self.pending.pop(ctx["uid"], None) if ctx["uid"] not in self.cancel_users else None
                 if want is not None:
                     out.extend(extend(ctx, want))
-            # 기다리던 다른 사용자의 수집 요청도 이번 묶음에 넣습니다.
+            # 다른 사용자 요청도 합침
             held = []
             while True:
                 try:
@@ -1822,7 +1751,7 @@ class Collector:
                 mine = [(o["label"], t) for t in waiting for o in t.get("owners", []) if o["ctx"] is ctx]
                 wait = ""
                 if mine:
-                    # 방금 모은 페이지라 최소 간격을 기다리는 중: 남은 시간을 5초 단위로 올려 보여 줍니다(상태 저장이 매초 일어나지 않게).
+                    # 남은 대기 시간 (5초 단위)
                     secs = max(5, int(-(-(min(self._ready_at(t) for _, t in mine) - now) // 5) * 5))
                     who = mine[0][0] + (f" 외 {len(mine) - 1}곳" if len(mine) > 1 else "")
                     wait = f"{who}은(는) 방금 모은 페이지라 약 {secs}초 뒤 확인 "
@@ -1847,7 +1776,7 @@ class Collector:
                     ctx["left"] = 0
                     finish(ctx)
         finally:
-            # 혹시 끝맺지 못한 사용자가 있으면 정리합니다(수집 중 표시가 계속 남지 않게).
+            # 남은 사용자 정리
             for ctx in list(batch.values()):
                 if not ctx.get("final"):
                     ctx["left"] = 0
@@ -1858,12 +1787,13 @@ class Collector:
             self._prune_recent()
 
     def _prune_recent(self):
-        """건너뛰기 판단에 더는 쓰이지 않는(30분 넘게 지난) 최근 수집 기록을 지웁니다."""
+        """오래된 최근 수집 기록 정리"""
         old = now_ms() - RECENT_ANY_MS
         for url in [u for u, v in self.recent.items() if v[0] < old]:
             del self.recent[url]
 
     def _collect_message(self, ctx) -> str:
+        """수집 결과 문구"""
         added = count_new(ctx["all"], ctx["started"])
         detail = [ctx["detail"][k] for k in sorted(ctx["detail"])]
         parts = [f"페이지 {ctx['visited']}곳 확인 · 새 글 {added}건"]
@@ -1891,7 +1821,7 @@ class Collector:
         return " · ".join(parts)
 
     def _auto(self):
-        """서버 자동 수집: 모든 사용자의 추적 계정을 모아(겹치는 계정은 한 번만) 첫 화면 위주로 확인합니다."""
+        """자동 수집: 모든 사용자 계정 (겹치면 한 번)"""
         with get_db() as db:
             rows = db.execute("SELECT user_id, tracked, settings, window_days, cleared_before FROM user_state").fetchall()
         wanted = set()
@@ -1900,8 +1830,8 @@ class Collector:
             wanted |= {t.get("platform") for t in json.loads(row["tracked"])[:MAX_ACCTS] if settings.get(t.get("platform")) is not False and t.get("hidden") is not True}
         self._ensure_login(wanted & set(PLATFORMS))
         logins = get_login_state()
-        pages = {}   # 주소 → {"p", "via", "days", "users"}
-        no_login = set()   # 테스트 계정이 로그인되어 있지 않아 이번에 빼는 페이지(관리 탭 진단용)
+        pages = {}   # 주소 → 페이지 정보
+        no_login = set()   # 로그인 안 돼 뺀 페이지
         for row in rows:
             settings = json.loads(row["settings"])
             for t in json.loads(row["tracked"])[:MAX_ACCTS]:
@@ -1909,7 +1839,7 @@ class Collector:
                 if p not in PLATFORMS or settings.get(p) is False or t.get("kind") == "feed":
                     continue
                 if t.get("hidden") is True:
-                    continue   # 숨긴 그룹은 모으지 않음(같은 계정을 숨기지 않은 다른 사용자가 있으면 그 사용자 몫으로 모음)
+                    continue   # 숨긴 계정 제외
                 if p != "youtube" and (logins.get(p) or {}).get("loggedIn") is False:
                     no_login.update(page_urls(t))
                     continue
@@ -1929,7 +1859,7 @@ class Collector:
         for url, e in pages.items():
             last = self.recent.get(url)
             if last and now_ms() - last[0] < RECENT_ANY_MS:
-                skipped.append({"url": url, "ago": int((now_ms() - last[0]) / 60000), "mode": last[1]})   # 방금(20분 안) 모은 페이지
+                skipped.append({"url": url, "ago": int((now_ms() - last[0]) / 60000), "mode": last[1]})   # 방금 모은 페이지
                 continue
             vias = sorted(e["vias"])
             since_ms = now_ms() - e["days"] * DAY_MS
@@ -1946,7 +1876,7 @@ class Collector:
                 failed.append({"url": t["url"], "error": self._friendly(res)[:120]})
                 return
             cover_update(t["url"], res, t["stop"], t["cov"], t["since"], t0)
-            if len(t["vias"]) > 1:   # 같은 계정을 다른 ID로 추적하는 사용자에게도 글을 연결합니다
+            if len(t["vias"]) > 1:
                 link_vias(t["vias"][0], t["vias"][1:])
             self.recent[t["url"]] = (now_ms(), "shallow", t["days"])
             if t["p"] == "youtube":
@@ -1956,8 +1886,7 @@ class Collector:
         try:
             self._run_lanes(tasks, SHALLOW_WAIT, on_done, yield_to_users=True)
         finally:
-            # 이번 자동 수집에서 각 페이지가 어떻게 됐는지 남깁니다(관리 탭 '서버'의 '지난 자동 수집').
-            # 대상인데 끝나지 않은 페이지가 있으면, 어디서 빠졌는지 알 수 있게 서버 로그에도 경고로 남깁니다.
+            # 결과 기록 (관리 탭 '지난 자동 수집')
             unfinished = [t["url"] for t in tasks if t["url"] not in ended]
             kv_set("autoDiag", {"at": now_ms(), "started": started, "pages": len(pages), "tasks": len(tasks), "visited": done["n"],
                                 "skipped": skipped[:80], "failed": failed[:80], "unfinished": unfinished[:80], "noLogin": sorted(no_login)[:80],
@@ -1970,7 +1899,7 @@ class Collector:
         prune_items()
         self._prune_recent()
         kv_set("lastAuto", now_ms())
-        # 각 사용자에게 결과를 알립니다(그 사용자가 직접 수집 중이면 건드리지 않음).
+        # 사용자에게 결과 알림 (직접 수집 중이면 제외)
         users = set().union(*(e["users"] for e in pages.values()))
         for uid in users:
             st = read_user(uid)
@@ -1981,12 +1910,10 @@ class Collector:
         log.info("자동 수집 끝: 페이지 %d곳 확인", visited)
 
     # ----- 계정 검색(매체별 동시 진행) -----
-    # 매체마다 크롬이 따로 떠 있으므로, 매체가 다른 검색(인스타·X·유튜브)은 페이지를 차례로 연 뒤 동시에 기다립니다.
-    # 화면은 매체마다 따로 요청을 보내므로, 큐에서 기다리는 다른 매체의 검색(다른 사용자 것 포함)을 함께 가져와 돌리고,
-    # 끝난 검색부터 바로 결과를 돌려줍니다. 같은 매체의 검색은 한 번에 하나씩(사이트 입장에서는 이전과 같은 속도).
+    # 다른 매체 검색은 동시에, 같은 매체는 하나씩
     @staticmethod
     def _search_stopped(job) -> bool:
-        """취소했거나, 기다리던 화면이 시간 초과로 떠난 검색."""
+        """취소됐거나 버려진 검색"""
         return bool(job.get("cancelled") or job.get("abandoned"))
 
     @staticmethod
@@ -1999,13 +1926,13 @@ class Collector:
         else:
             job["result"] = result
         if job.get("event"):
-            job["event"].set()   # 이 검색을 기다리던 웹 요청에 바로 알림(다른 매체가 끝나기를 기다리지 않음)
+            job["event"].set()
 
     def _take_searches(self, exclude) -> list:
-        """큐에서 기다리는 검색 중, 지금 진행하지 않는 매체의 것을 매체마다 가장 먼저 들어온 것 하나씩 꺼냅니다."""
+        """다른 매체 검색을 매체마다 하나씩 꺼냄"""
         with self.q.mutex:
             cands = sorted((it for it in self.q.queue if it[0] == 0 and it[2].get("kind") == "search"), key=lambda it: it[:2])
-            # 검색 창이 바깥 일(검색용 계정 로그인 확인 등)에 쓰이는 매체는 가져오지 않습니다(새 창을 열지 않게)
+            # 검색 창이 사용 중인 매체는 제외
             busy = {key_platform(k) for k in self.busy if key_profile(k) == PROFILE_SEARCH}
             taken, plats = [], set(exclude) | busy
             for it in cands:
@@ -2019,12 +1946,11 @@ class Collector:
         return [it[2] for it in taken]
 
     def _search_begin(self, job) -> dict:
-        """검색 페이지를 열고 스크립트를 넣기만 합니다(끝날 때까지 기다리지 않음)."""
+        """검색 페이지 열고 스크립트 넣기만"""
         p = job["platform"]
         url = search_url(p, job["q"])
         if not url:
             raise ValueError("매체가 올바르지 않습니다.")
-        # 검색은 검색용 프로필(search)의 그 매체 창에서 합니다: X·인스타는 검색용 계정, 유튜브는 로그인 없이.
         acct, key = search_acct(p), page_key(PROFILE_SEARCH, p)
         if not self._profile_ready(acct):
             raise ValueError(f"서버에 {acct_ko(acct)} 테스트 계정이 아직 준비되지 않아 검색할 수 없습니다. "
@@ -2032,7 +1958,7 @@ class Collector:
         if p != "youtube" and (get_login_state().get(acct) or {}).get("loggedIn") is False:
             raise ValueError(f"서버의 {acct_ko(acct)} 테스트 계정이 로그인되어 있지 않아 검색할 수 없습니다. "
                              f"관리자가 서버 PC에서 login_setup.bat {acct} 로 로그인해야 합니다.")
-        # 그 창이 쓰이는 중이면(보통은 _conflicts·_take_searches가 미뤄서 생기지 않음) 안전장치로 잠깐 새 창에서 하고 닫습니다
+        # 창이 사용 중이면 임시 창
         side = key in self.busy
         for attempt in (0, 1):
             page = self._side_page(key) if side else self._page(key)
@@ -2043,7 +1969,7 @@ class Collector:
             if not side:
                 self.busy.add(key)
             try:
-                self.last_open[p] = time.time()   # 실패한 열기도 사이트에는 요청이므로 간격에 넣습니다
+                self.last_open[p] = time.time()   # 실패한 열기도 간격에 포함
                 self._load(page, url)
                 self._doing(f"{key} 창에 검색 스크립트 넣기")
                 page.evaluate(self._bundle(p), {"mode": "search", "q": job["q"], "since": 0, "visit": visit})
@@ -2068,24 +1994,24 @@ class Collector:
                 pass
             return
         if halt and h["cur"]["done"] is None:
-            self._halt(page)   # 끝나지 않은 스크립트(취소·시간 초과)가 뒤에서 계속 스크롤하지 않게
+            self._halt(page)
         self.busy.discard(h["pk"])
 
     def _search_ready_at(self, platform: str) -> float:
-        """이 매체의 검색 페이지를 다시 열어도 되는 시각(초): 그 매체의 페이지를 마지막으로 연 뒤 SEARCH_MIN_GAP.
-        수집 계정과 검색 계정이 따로여도 서버 PC의 인터넷 주소(IP)는 같으므로, 두 계정의 페이지 열기를 합쳐서 셉니다."""
+        """검색 페이지를 다시 열어도 되는 시각 (수집·검색 계정 합산)"""
         return self.last_open.get(platform, 0.0) + SEARCH_MIN_GAP.get(platform, 0.0)
 
     def _search_batch(self, first):
-        active = {}                     # 매체 → 진행 중인 검색
-        waiting = []                    # 최소 간격(SEARCH_MIN_GAP)이 지나기를 기다리는 검색. 다른 매체 검색은 그대로 진행
+        """검색 묶음 처리"""
+        active = {}
+        waiting = []                    # 최소 간격 대기 중
         started = time.time()
         take = lambda ex: self._take_searches(ex) if time.time() - started < SEARCH_BATCH_TAKE else []   # noqa: E731
         busy_plats = lambda: set(active) | {j["platform"] for j in pending} | {j["platform"] for j in waiting}   # noqa: E731
         pending = [first]
         pending += take({first["platform"]})
-        taken = list(pending)           # 이 묶음이 맡은 모든 검색(끝에 빠짐없이 알리기 위해)
-        self.depth += 1   # 이 안에서는 다른 급한 일을 다시 끼워 넣지 않습니다
+        taken = list(pending)           # 맡은 모든 검색
+        self.depth += 1
         try:
             while True:
                 while pending:
@@ -2093,14 +2019,14 @@ class Collector:
                     if self._search_stopped(job):
                         self._search_finish(job, error="검색을 취소했습니다.")
                     elif time.time() < self._search_ready_at(job["platform"]):
-                        waiting.append(job)   # 방금 같은 매체 검색 페이지를 열었음: 잠깐 뒤에 엽니다
+                        waiting.append(job)
                     else:
                         try:
                             active[job["platform"]] = self._search_begin(job)
                         except Exception as e:
                             log.info("search %s: %s", job["platform"], (str(e).splitlines() or [""])[0][:200])
                             self._search_finish(job, error=str(e) if isinstance(e, ValueError) else self._friendly(e))
-                    # 페이지를 여는 몇 초 사이에 들어온 다른 매체의 검색도 함께 시작합니다
+                    # 그사이 들어온 다른 매체 검색도 시작
                     more = take(busy_plats())
                     taken += more
                     pending += more
@@ -2122,14 +2048,13 @@ class Collector:
                         self._search_finish(job, error=self._friendly(RuntimeError("크롬 창이 도중에 닫혔습니다(target closed)")))
                     elif gone:
                         self._search_finish(job, error=gone)
-                    else:   # 끝났거나 시간 한도: 그때까지 찾은 결과
+                    else:
                         self._search_finish(job, result=clean_results((cur["done"] or {}).get("results")))
-                # 간격이 지났거나 그사이 취소된 대기 검색은 다시 시작 차례로(취소된 것은 위에서 바로 끝냄)
                 for job in list(waiting):
                     if self._search_stopped(job) or time.time() >= self._search_ready_at(job["platform"]):
                         waiting.remove(job)
                         pending.append(job)
-                more = take(busy_plats())   # 끝난 매체로 다음 검색(같은 매체를 기다리던 것)
+                more = take(busy_plats())
                 taken += more
                 pending += more
                 if pending:
@@ -2140,18 +2065,19 @@ class Collector:
                 try:
                     if pump is None:
                         raise RuntimeError("no page")
-                    pump.wait_for_timeout(250)   # 이 사이에 모든 창의 검색 스크립트 메시지를 받습니다
+                    pump.wait_for_timeout(250)
                 except Exception:
                     time.sleep(0.05)
         finally:
             self.depth -= 1
             for h in active.values():
                 self._search_end(h)
-            for job in taken:   # 예상하지 못한 오류로 빠져나와도 기다리는 웹 요청이 60초씩 묶이지 않게
+            for job in taken:   # 오류로 빠져도 대기 요청 풀어 줌
                 self._search_finish(job, error="검색 중 오류가 발생했습니다. 잠시 뒤 다시 시도하세요.")
 
     def _post(self, url: str):
-        # 게시물 읽기는 수집용 프로필의 전용 창(유튜브 게시물 읽기)에서 합니다. 검색 창·수집 창을 기다리지 않게.
+        """유튜브 게시물 내용 읽기"""
+        # 게시물 읽기 전용 창
         res = self._visit("youtube", url, {"mode": "post", "since": 0}, limit=POST_WAIT, key=page_key(PROFILE_COLLECT, YT_READ))
         post = clean_post((res.get("done") or {}).get("post"))
         if not post:
@@ -2159,20 +2085,20 @@ class Collector:
         return post
 
     def _check_login(self, accts):
-        """테스트 계정 로그인 확인. accts: 계정 이름(x, x-search …)"""
+        """테스트 계정 로그인 확인"""
         for a in accts:
             p = acct_platform(a)
             if not self._profile_ready(a):
-                set_login(a, False)   # login_setup으로 이 계정 로그인 창을 연 적이 없음: 빈 크롬 창을 띄우지 않고 '로그인 안 됨'으로
+                set_login(a, False)   # login_setup 안 함
                 continue
             if acct_key(a) in self.busy:
-                # 그 계정의 창이 지금 수집·검색에 쓰이는 중: 새 창을 열지 않습니다. 쓰이는 페이지가 로그인 상태를 스스로 알려 줍니다.
+                # 창 사용 중이면 건너뜀
                 log.info("로그인 확인 건너뜀(창 사용 중): %s", a)
                 continue
             try:
                 res = self._visit(p, LOGIN_URLS[p], {"mode": "login", "since": 0}, limit=LOGIN_WAIT, until_login=True, key=acct_key(a))
                 if res.get("login") is None:
-                    set_login(a, None)  # 알 수 없음(확인한 시각만 남김)
+                    set_login(a, None)  # 알 수 없음
             except Exception:
                 log.exception("로그인 확인 오류: %s", a)
 

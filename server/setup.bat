@@ -1,7 +1,6 @@
 @echo off
 cd /d "%~dp0"
-rem Virtual environment is kept per computer (.venv-COMPUTERNAME) so the same folder
-rem on an external SSD works on several computers.
+rem venv is kept per computer (.venv-COMPUTERNAME) so one folder works on several PCs
 set "VENV=.venv-%COMPUTERNAME%"
 echo Computer: %COMPUTERNAME%
 
@@ -15,8 +14,6 @@ if not defined PY goto nopython
 %PY% --version >nul 2>nul || goto nopython
 
 rem ---- one-time move from the old layout (.venv, profiles\youtube ...) ----
-rem The old .venv only runs on the computer that created it, so that computer
-rem takes over the old Chrome profiles as its own.
 if not exist "%VENV%\Scripts\python.exe" if exist ".venv\Scripts\python.exe" (
   ".venv\Scripts\python.exe" -c "import fastapi" >nul 2>nul && call :migrate
 )

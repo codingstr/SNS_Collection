@@ -1,17 +1,7 @@
-"""테스트 계정 로그인 도구 (서버를 끈 상태에서 실행하세요)
+"""테스트 계정 로그인 도구 (서버를 끄고 login_setup.bat으로 실행)
 
-수집기가 쓰는 크롬 프로필을 '보통 크롬 창'으로 열어 줍니다. 열린 창에서 테스트 계정으로 직접 로그인한 뒤 창을 닫으면,
-로그인 정보가 프로필에 남아 수집기가 그대로 씁니다. 로그인 정보는 컴퓨터마다 따로 저장되므로(만든 컴퓨터에서만 풀림),
-처음 쓰는 컴퓨터에서는 한 번씩 로그인해야 합니다.
-
-크롬 프로필은 둘이고(server/profiles/<컴퓨터 이름>/collect, search), 한 프로필에 X·인스타를 함께 로그인합니다.
-  x, instagram                 → collect 프로필: 수집용 계정(추적 계정의 글을 모음)
-  x-search, instagram-search   → search 프로필 : 검색용 계정(웹의 '계정 찾기'에만 씀). 수집용과 **다른** 계정으로 로그인하세요
-유튜브는 로그인하지 않아도 되므로 창을 열지 않습니다. 그래서 창은 최대 4개입니다.
-
-자동화(Playwright)가 아닌 보통 크롬으로 여는 이유: 구글 등은 자동화된 브라우저에서의 로그인을 막기 때문입니다.
-
-실행: login_setup.bat 더블클릭(4개 모두)  또는  login_setup.bat x-search instagram-search  처럼 일부만
+수집기 크롬 프로필을 보통 크롬으로 열어 직접 로그인하게 함.
+  x, instagram → collect 프로필 / x-search, instagram-search → search 프로필
 """
 import json
 import os
@@ -23,17 +13,17 @@ import time
 from collector.runner import PROFILE_COLLECT, PROFILE_SEARCH, PROFILES, SETUP_MARK
 
 LOGIN_URL = {"x": "https://x.com/i/flow/login", "instagram": "https://www.instagram.com/accounts/login/"}
-# 계정 이름 → (프로필, 매체, 설명)
 ACCTS = {
     "x": (PROFILE_COLLECT, "x", "X 수집용 계정"),
     "instagram": (PROFILE_COLLECT, "instagram", "인스타 수집용 계정"),
     "x-search": (PROFILE_SEARCH, "x", "X 검색용 계정(수집용과 다른 계정)"),
     "instagram-search": (PROFILE_SEARCH, "instagram", "인스타 검색용 계정(수집용과 다른 계정)"),
 }
-OLD_DIRS = ("youtube", "x", "instagram", "x-search", "instagram-search")   # 예전(계정·매체마다 프로필 하나) 폴더
+OLD_DIRS = ("youtube", "x", "instagram", "x-search", "instagram-search")   # 예전 프로필 폴더 이름
 
 
 def find_chrome() -> str:
+    """크롬 실행 파일 경로 찾기"""
     cands = []
     for env in ("PROGRAMFILES", "PROGRAMFILES(X86)", "LOCALAPPDATA"):
         base = os.environ.get(env)
@@ -50,8 +40,7 @@ def find_chrome() -> str:
 
 
 def mark_setup(profile: str, platforms):
-    """프로필 안에 '이 매체 로그인 창을 이때 열었음'을 남깁니다. 서버는 이것으로 로그인 준비 여부를 알고,
-    마지막 확인보다 새로우면 켤 때 로그인 상태를 다시 확인합니다."""
+    """이 프로필에서 로그인 창을 연 시각 기록 (서버가 로그인 확인에 씀)"""
     f = PROFILES / profile / SETUP_MARK
     try:
         done = json.loads(f.read_text(encoding="utf-8"))
@@ -85,7 +74,7 @@ def main():
         d = PROFILES / profile
         d.mkdir(parents=True, exist_ok=True)
         base = [chrome, f"--user-data-dir={d}", "--no-first-run", "--no-default-browser-check", "--new-window"]
-        # 프로필마다 크롬은 하나만 뜹니다. 첫 창으로 크롬을 띄우고, 다음 창은 잠깐 뒤 같은 크롬에 '새 창'으로 넘깁니다(그 실행은 바로 끝남).
+        # 프로필당 크롬 하나: 첫 창으로 띄우고 나머지는 새 창으로 넘김
         first = subprocess.Popen(base + [LOGIN_URL[ACCTS[accts[0]][1]]])
         print(f"- {accts[0]}: 창이 열렸습니다. [{ACCTS[accts[0]][2]}]  (프로필: {profile})")
         for a in accts[1:]:

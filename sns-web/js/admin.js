@@ -1,12 +1,11 @@
-/* ---------- 관리(관리자 전용) : 대시보드 · 사용자 · SNS 계정 상태 · 커뮤니티 · 서버 ----------
-   서버의 /api/admin(server/admin.py)을 부릅니다. 관리자가 아니면 서버가 거절하므로 화면은 탭만 숨깁니다. */
-const AD_RESET_PW = "000000"; // server/admin.py의 RESET_PW와 같은 값(안내 문구용)
+/* ---------- 관리 (관리자 전용, /api/admin) ---------- */
+const AD_RESET_PW = "000000"; // server/admin.py RESET_PW와 같게
 const AD_STATE = {
   error: { t: "오류", c: "bad" }, login: { t: "로그인 필요", c: "bad" }, stale: { t: "오래됨", c: "warn" },
   never: { t: "아직 안 모음", c: "warn" }, running: { t: "수집 중", c: "run" }, ok: { t: "정상", c: "ok" }, off: { t: "수집 안 함", c: "off" },
 };
 const AD_STATE_ORDER = ["error", "login", "stale", "never", "running", "ok", "off"];
-// 지난 서버 자동 수집에서 그 페이지가 어떻게 됐는지(문제 있는 계정에만 보여 줌, server/admin.py의 auto_states)
+// 지난 자동 수집에서 페이지가 어떻게 됐는지 (auto_states)
 const AD_AUTO = {
   visited: "지난 자동 수집에서 열어 봄", skipped: "지난 자동 수집: 방금 모은 페이지라 건너뜀", failed: "지난 자동 수집: 오류",
   unfinished: "지난 자동 수집: 열었지만 끝나지 않음(서버 로그 확인)", noLogin: "지난 자동 수집: 테스트 계정 로그인이 안 돼 뺌",
@@ -16,7 +15,7 @@ const AD_ACCT_NAME = { youtube: "유튜브", x: "X 수집용", instagram: "인�
 
 let adTab = "users", adUsers = [], adUid = "", adDetail = null, adSel = new Set(), adAccts = [], adQueued = [], adServer = null, adComm = null, adTimer = 0, adGen = 0;
 const AD_TABS = [["dash", "adTabDash", "adDash"], ["users", "adTabUsers", "adUsers"], ["accts", "adTabAccts", "adAccts"], ["comm", "adTabComm", "adComm"], ["server", "adTabServer", "adServer"]];
-try { const t = localStorage.getItem("snsAdminTab"); if (AD_TABS.some((x) => x[0] === t)) adTab = t; } catch (e) {}   // 마지막으로 본 탭
+try { const t = localStorage.getItem("snsAdminTab"); if (AD_TABS.some((x) => x[0] === t)) adTab = t; } catch (e) {}
 
 async function adminCall(action, body, ms) {
   const used = sess;
@@ -29,7 +28,7 @@ async function adminCall(action, body, ms) {
 }
 function setAdmin(on) { isAdmin = !!on; applyPage(); }
 
-// 보이는 동안만 15초마다 새로 읽습니다(입력 중이거나 확인 창이 떠 있으면 건너뜀).
+// 보이는 동안 15초마다 갱신 (입력 중·확인 창이면 건너뜀)
 function adminShown(on) {
   clearInterval(adTimer); adTimer = 0;
   if (!on) return;
@@ -51,7 +50,7 @@ function adAgo(ms) {
 }
 const adDate = (ms) => (ms ? new Date(ms).toLocaleString("ko-KR", { year: "numeric", month: "2-digit", day: "2-digit", hour: "2-digit", minute: "2-digit" }) : "");
 const adWhen = (ms) => el("span", { class: "ad-when", text: adAgo(ms), title: adDate(ms) });
-const adProfileUrl = (a) => profileUrl(a);   // core.js
+const adProfileUrl = (a) => profileUrl(a);
 function adBtn(text, fn, cls, title) {
   const b = el("button", { type: "button", class: "ad-btn" + (cls ? " " + cls : ""), text });
   if (title) b.title = title;
@@ -64,7 +63,7 @@ function adBtn(text, fn, cls, title) {
 }
 const adBadge = (text, cls) => el("span", { class: "ad-badge" + (cls ? " " + cls : ""), text });
 
-// 확인 창(input: 값을 받을 때 처음 값). 확인하면 true 또는 입력값, 취소하면 null.
+// 확인 창 → true / 입력값 / null
 function adAsk({ title, text, ok = "확인", danger = false, input = null, placeholder = "" }) {
   return new Promise((done) => {
     const back = el("div", { class: "modal-back ad-modal", role: "dialog", "aria-modal": "true", "aria-label": title });
@@ -95,7 +94,6 @@ function adAsk({ title, text, ok = "확인", danger = false, input = null, place
 /* ----- 탭 ----- */
 function adTabUI() {
   AD_TABS.forEach(([k, b, v]) => { $(b).classList.toggle("on", k === adTab); $(b).setAttribute("aria-selected", String(k === adTab)); $(v).hidden = k !== adTab; });
-  // 사용자 탭에서만 쓰는 '사용자 n명' 같은 글자는 탭을 바꾸면 그 탭 것으로 다시 씁니다
   $("adCount").textContent = "";
 }
 function adSetTab(t) {
@@ -103,10 +101,10 @@ function adSetTab(t) {
   adTab = t;
   try { localStorage.setItem("snsAdminTab", t); } catch (e) {}
   adTabUI();
-  if (changed) $("adminPanel").scrollTop = 0;   // 다른 탭으로 가면 맨 위부터
+  if (changed) $("adminPanel").scrollTop = 0;
   adLoad();
 }
-// 탭 단추에 처리할 신고 수(커뮤니티 표시와 같이 30초마다 맞춤)
+// 탭 단추의 신고 수
 function adPaintCommTab() {
   const n = adComm ? adComm.counts.reports : (typeof cmBadge !== "undefined" ? cmBadge.reports : 0);
   const b = $("adTabComm");
@@ -179,11 +177,11 @@ async function adOpenUser(uid, quiet) {
   }
 }
 
-// 사용자 데이터를 고친 뒤: 목록·상세를 다시 읽습니다.
+// 고친 뒤 다시 읽기
 async function adAfter(msg) { if (msg) toast(msg); await adLoad(true); }
 
 /* ----- 사용자 상세 ----- */
-// 사용자의 그룹(서버 groups.py): 그룹마다 계정(그 그룹에서의 숨김 값과 함께). 여러 그룹에 든 계정은 그룹마다. 그룹 없는 계정은 따로
+// 사용자의 그룹별 계정 (그룹 없는 계정은 따로)
 function adGroups(u) {
   const byId = new Map(u.tracked.map((t) => [t.id, t])), inGroup = new Set();
   const groups = (u.groups || []).map((g) => ({ g, accs: g.members.map((m) => (inGroup.add(m.id), byId.get(m.id) && { ...byId.get(m.id), mhidden: !!m.hidden })).filter(Boolean) })).filter((x) => x.accs.length);
@@ -192,7 +190,7 @@ function adGroups(u) {
 }
 function renderAdDetail() {
   const u = adDetail, d = $("adDetail");
-  // 다시 그려도 입력 중이던 그룹 이름은 남깁니다
+  // 입력 중이던 그룹 이름 유지
   const keepName = $("adGName") ? $("adGName").value : "";
   d.textContent = "";
   if (!u) return;
@@ -237,7 +235,7 @@ function renderAdDetail() {
   acts.append(rp, del);
   d.append(acts);
 
-  // 매체별 수집 켜기·끄기, 기본 기간
+  // 매체별 수집·기본 기간
   const set = el("div", { class: "ad-set" }, [el("b", { text: "수집 설정" })]);
   ["youtube", "x", "instagram"].forEach((p) => {
     const on = (u.settings || {})[p] !== false;
@@ -277,7 +275,7 @@ function adToggle(ids) {
   ids.forEach((id) => (all ? adSel.delete(id) : adSel.add(id)));
   renderAdDetail();
 }
-// g: 그룹(null이면 그룹화하지 않은 계정). 계정의 mhidden은 그 그룹에서의 숨김(그룹 없는 계정은 계정의 숨김)
+// g가 null이면 그룹 없는 계정
 function adGroupCard(g, accs) {
   const u = adDetail, ids = accs.map((t) => t.id), group = g ? g.name : "", notice = !!g && g.id === "notice";
   const nSel = ids.filter((id) => adSel.has(id)).length, all = nSel === ids.length;
@@ -292,7 +290,7 @@ function adGroupCard(g, accs) {
   ]);
   sel.addEventListener("click", () => adToggle(ids));
   const head = el("div", { class: "mg-ghead" }, [sel]);
-  if (group && !notice) {   // 공지 그룹은 사용자가 보기 방식을 정함
+  if (group && !notice) {   // 공지 그룹은 사용자가 정함
     head.append(iconBtn("rename", "‘" + group + "’ 그룹 이름 바꾸기", "ar:" + g.id, async () => {
       const v = await adAsk({ title: "‘" + group + "’ 그룹 이름 바꾸기", ok: "저장", input: group, placeholder: "새 그룹 이름" });
       if (!v || v === group) return;
@@ -354,7 +352,7 @@ function adSelBar(keepName) {
 }
 
 /* ----- SNS 계정 상태 ----- */
-// 모든 계정 지금 수집: 사용자마다 '지금 최신화'를 누른 것과 같습니다(같은 페이지는 한 번만 엶). 수집 중인 사용자가 있으면 '모두 멈추기'도 보입니다.
+// 모든 계정 지금 수집 / 모두 멈추기
 function renderAdAcctActs() {
   const box = $("adAcctActs");
   box.textContent = "";
@@ -423,7 +421,7 @@ function adBytes(n) {
   if (n < 1073741824) return (n / 1048576).toFixed(n < 10485760 ? 1 : 0) + "MB";
   return (n / 1073741824).toFixed(2) + "GB";
 }
-// 커뮤니티 글로 가기(그 글을 펼친 화면, 댓글이면 그 댓글)
+// 커뮤니티 글로 가기
 function adGoPost(pid, cid) { if (typeof cmGoPost === "function") cmGoPost(pid, cid || 0); }
 const adPostLink = (id, title, cid) => { const b = el("button", { type: "button", class: "ad-plink", title: "커뮤니티에서 이 글 보기", text: title || "(지운 글)" }); b.addEventListener("click", () => adGoPost(id, cid)); return b; };
 async function adCmDel(kind, id, what) {
@@ -438,7 +436,6 @@ function renderAdComm() {
   if (!s) return;
   const c = s.counts;
   $("adCount").textContent = "글 " + c.posts + " · 댓글 " + c.comments;
-  // 왼쪽 '관리' 버튼의 신고 수도 바로 맞춤(평소에는 30초마다)
   if (typeof cmBadge !== "undefined" && cmBadge.reports !== c.reports) { cmBadge.reports = c.reports; cmPaintBadges(); }
   adPaintCommTab();
   const row = (k, v) => el("div", { class: "ad-row" }, [el("span", { class: "ad-k", text: k }), typeof v === "string" ? el("span", { text: v }) : v]);
@@ -459,7 +456,7 @@ function renderAdComm() {
   ]);
   box.append(el("div", { class: "ad-cards" }, [sumCard]));
 
-  // 신고: 대상(글·댓글)별로. 보기 · 지우기 · 기각
+  // 신고
   const rep = el("section", { class: "ad-sec" }, [el("h3", { text: "신고 " + s.reports.length + "건" }), el("p", { class: "hint", text: "자동으로 숨기지 않습니다. 내용을 보고 지우거나, 문제가 없으면 기각(신고만 지움)하세요." })]);
   if (!s.reports.length) rep.append(el("p", { class: "ad-none", text: "처리할 신고가 없습니다." }));
   s.reports.forEach((t) => {
@@ -544,7 +541,7 @@ function renderAdServer() {
     el("div", { class: "ad-row" }, [el("span", { class: "ad-k", text: "기다리는 일" }), el("span", { text: s.queued + "개" + (s.users.length ? " · 수집 대기·진행 사용자: " + s.users.join(", ") : "") })]),
     el("div", { class: "ad-row" }, [el("span", { class: "ad-k", text: "쓰는 중인 창" }), el("span", { text: s.busy.length ? s.busy.join(", ") : "없음" })]),
   ]);
-  // 지난 자동 수집: 대상·방문·건너뜀·오류·끝나지 않음. 계정이 '오래됨'이면 여기서 어디서 빠졌는지 봅니다.
+  // 지난 자동 수집 결과
   const d = s.autoDiag || {};
   const autoCard = el("section", { class: "ad-card" }, [el("h3", { text: "지난 자동 수집" })]);
   if (!d.at) autoCard.append(el("p", { class: "hint", text: "아직 기록이 없습니다(서버를 켠 뒤 첫 자동 수집이 끝나면 보입니다)." }));
@@ -575,14 +572,14 @@ function renderAdServer() {
 }
 
 /* ----- 대시보드 ----- */
-// server/stats.py의 dashboard. 활성 사용자 = 그날 로그인 상태로 이용한 사람, 조회 = 글 보기 창으로 연 글(한 사람은 한 글을 한 번만)
+// server/stats.py dashboard
 const AD_DAILY = [["active", "활성 사용자", "명"], ["signups", "가입", "명"], ["views", "글 조회", "회"]];
 let adDash = null, adDaily = "active";
 try { const t = localStorage.getItem("snsAdminDaily"); if (AD_DAILY.some((x) => x[0] === t)) adDaily = t; } catch (e) {}
 const adPct = (r) => (r >= 0.995 ? "100%" : r > 0 && r < 0.01 ? "1% 미만" : Math.round(r * 100) + "%");
 const adMD = (d) => Number(d.slice(5, 7)) + "/" + Number(d.slice(8, 10));
 
-// 막대·칸에 마우스를 올리거나(키보드는 포커스) 누르면 뜨는 작은 설명
+// 막대·칸 설명 말풍선
 let adTip = null;
 function adTipShow(target, lines) {
   if (!adTip) { adTip = el("div", { class: "ad-tip", role: "tooltip" }); document.body.append(adTip); }
@@ -605,7 +602,7 @@ function adStat(label, value, sub) {
   return el("div", { class: "ad-stat" }, [el("span", { class: "ad-slabel", text: label }), el("b", { class: "ad-sval", text: String(value) }), el("span", { class: "ad-ssub", text: sub || "" })]);
 }
 
-// 최근 30일 막대(하나의 값만. 고르는 칸으로 활성 사용자·가입·조회를 바꿈)
+// 최근 30일 막대
 function adDailyCard(s) {
   const [key, label, unit] = AD_DAILY.find((x) => x[0] === adDaily);
   const seg = el("div", { class: "segbar ad-seg", role: "group", "aria-label": "보일 값" }, AD_DAILY.map(([k, t]) => {
@@ -614,7 +611,7 @@ function adDailyCard(s) {
     return b;
   }));
   const vals = s.daily.map((d) => d[key]);
-  const max = Math.max(...vals), top = Math.max(1, max <= 5 ? max : max <= 10 ? 10 : Math.ceil(max / 10) * 10);   // 눈금 맨 위: 10 단위로 올림(가운데 눈금이 정수가 되게)
+  const max = Math.max(...vals), top = Math.max(1, max <= 5 ? max : max <= 10 ? 10 : Math.ceil(max / 10) * 10);   // 눈금 맨 위: 10 단위로 올림
   const sum = vals.reduce((a, b) => a + b, 0);
   const plot = el("div", { class: "ad-plot", role: "img", "aria-label": "최근 30일 날짜별 " + label + ". 표로 보려면 아래 '표로 보기'" });
   const grid = el("div", { class: "ad-grid", "aria-hidden": "true" }, [el("span", { style: "bottom:100%", text: String(top) }), el("span", { style: "bottom:50%", text: top % 2 ? "" : String(top / 2) }), el("span", { style: "bottom:0", text: "0" })]);
@@ -640,7 +637,7 @@ function adDailyCard(s) {
   ]);
 }
 
-// 많이 추적되는 계정: 추적하는 사용자 수 ÷ 전체 사용자
+// 많이 추적되는 계정
 function adFollowCard(s) {
   const card = el("section", { class: "ad-card" }, [el("h3", { text: "많이 추적되는 계정" }),
     el("div", { class: "ad-plats" }, ["youtube", "x", "instagram"].map((p) => el("span", { class: "ad-platn", title: PLATFORM[p] + " 계정 " + s.byPlat[p] + "개" }, [el("span", { class: "mg-pi" }, [pIcon(p)]), el("span", { text: PLATFORM[p] + " " + s.byPlat[p] })])))]);
@@ -673,7 +670,7 @@ function adViewsCard(s) {
   return card;
 }
 
-// 수집 상태: 매체별 지금 수집 대상 페이지의 마지막 결과
+// 매체별 수집 상태
 const AD_COLL = [["ok", "정상", "ok"], ["stale", "오래됨", "warn"], ["error", "오류", "bad"], ["never", "아직 안 모음", "off"]];
 function adCollectCard(s) {
   const card = el("section", { class: "ad-card" }, [el("h3", { text: "수집 상태" }),

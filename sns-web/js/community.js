@@ -1,30 +1,21 @@
-/* ---------- 커뮤니티 : 모든 사용자가 같이 보는 게시판 ----------
-   서버 /api/community(server/community.py)에 저장합니다(app.db의 cm_ 표). 이 브라우저에는 아무것도 남기지 않습니다.
-   - 목록 화면: '전체 커뮤니티'·'스크랩' 카드 + 홈에 보이는 그룹마다 카드 하나(글 수·마지막 글·마지막으로 본 뒤 새 글 수)
-   - 글 화면: 분류 단추 · 글 검색 · 글쓰기 · 글 목록. 글을 누르면 펼쳐져 본문·사진·링크·태그·댓글이 보입니다.
-     전체 커뮤니티 위쪽에는 '태그된 계정' 칸(내 그룹별 / 추적하지 않는 계정은 바로 추가)이 있습니다.
-   - 글의 태그는 SNS 계정 ID(예: x:handle)라서, 같은 계정을 추적하는 다른 사용자의 그룹 커뮤니티에도 같은 글이 보입니다.
-   - 링크가 이미 모은 글이면 썸네일 카드로 보여 주고, 누르면 홈과 같은 자세히보기로 엽니다.
-   - 주소(#c/…)에 보던 화면과 펼친 글이 남아 새로고침·뒤로 가기에도 그대로입니다. 글 주소는 #c/글번호.
-   - 위쪽 '커뮤니티' 버튼: 안 읽은 댓글 알림 수(숫자) 또는 새 글(점). 알림은 커뮤니티 머리줄의 '알림' 버튼에서 봅니다.
-   - '공지'는 관리자만 쓰고 맨 위에 붙습니다. 좋아요가 일정 수(서버의 HOT_MIN) 이상이면 '인기글'입니다.
-   홈의 사람별 그룹 머리줄에 있는 말풍선 버튼(cmBtn)을 누르면 그 그룹의 커뮤니티로 바로 갑니다. */
+/* ---------- 커뮤니티 (모든 사용자가 같이 보는 게시판) ----------
+서버 /api/community에 저장. 주소 #c/…로 보던 화면 유지.
+태그는 SNS 계정 ID라 같은 계정을 추적하는 다른 사용자의 그룹 커뮤니티에도 보임. */
 const CM_CATS = ["일반", "질문", "소식"];
 const CM_NOTICE = "공지", CM_HOT = "인기글";
 const CM_REASONS = ["스팸·광고", "욕설·비방", "부적절한 내용", "기타"];
 const CM_IMG_MAX = 4, CM_IMG_SIDE = 1280, CM_IMG_BYTES = 650000, CM_LINK_MAX = 5, CM_TAG_MAX = 20;
 const CM_BUBBLE = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M21.5 11.5a9.5 9.5 0 01-13.8 8.5L2.5 21.5 4 16.6A9.5 9.5 0 1121.5 11.5z" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></svg>';
-// 스크랩 별: 즐겨찾기(왼쪽 메뉴) 아이콘과 같은 둥근 별. 채운 별(스크랩함) / 빈 별(안 함)
+// 스크랩 별
 const CM_STAR = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3.5c.4 0 .8.2 1 .6l2 4.1 4.5.7c.9.1 1.2 1.2.6 1.8l-3.3 3.2.8 4.5c.2.9-.8 1.6-1.6 1.2L12 17.5l-4 2.1c-.8.4-1.8-.3-1.6-1.2l.8-4.5-3.3-3.2c-.6-.6-.3-1.7.6-1.8l4.5-.7 2-4.1c.2-.4.6-.6 1-.6z" fill="currentColor" stroke="currentColor" stroke-width="2" stroke-linejoin="round"/></svg>';
 const CM_STAR_O = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3.5c.4 0 .8.2 1 .6l2 4.1 4.5.7c.9.1 1.2 1.2.6 1.8l-3.3 3.2.8 4.5c.2.9-.8 1.6-1.6 1.2L12 17.5l-4 2.1c-.8.4-1.8-.3-1.6-1.2l.8-4.5-3.3-3.2c-.6-.6-.3-1.7.6-1.8l4.5-.7 2-4.1c.2-.4.6-.6 1-.6z" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round"/></svg>';
 
-// 보기 상태. cmView: {t:"list"} 커뮤니티 목록 / {t:"all"} 전체 / {t:"grp", key, name, ids} 그룹 / {t:"post", id} 글 하나
-// 전체·그룹 보기에 sc: true가 붙으면 그 커뮤니티 글 중 내가 스크랩한 글만 봅니다(머리줄의 스크랩 버튼).
+// cmView: list / all / grp / post
 let cmView = { t: "list" }, cmCat = "", cmQ = "", cmPosts = [], cmHot = [], cmMore = false, cmCounts = {};
 let cmOpenId = 0, cmCmts = {}, cmReply = null, cmDraft = {}, cmMe = "", cmAdmin = false, cmHotMin = 3, cmSum = null, cmGen = 0;
 let cmTagF = null, cmTags = null, cmTagOpen = false, cmSeenBefore = Infinity, cmEditCmt = 0, cmFocusCmt = 0, cmMissing = "";
 let cmBadge = { notif: 0, newPosts: false, reports: 0 };
-// 전체 커뮤니티의 '내 추적 계정 글만'(이 브라우저에 기억)
+// 내 추적 계정 글만
 let cmMine = false;
 try { cmMine = localStorage.getItem("snsCmMine") === "1"; } catch (e) {}
 
@@ -50,7 +41,7 @@ const cmPostUrl = (id) => location.origin + location.pathname + location.search 
 const cmSrcPlat = (src) => (/^youtube/.test(src || "") ? "youtube" : src === "x" ? "x" : src === "instagram" ? "instagram" : "");
 
 /* ---------- 그룹 ↔ 커뮤니티 ---------- */
-// 커뮤니티 목록에 보일 그룹: 홈에 보이는 그룹(숨긴 그룹 제외). 그룹의 모든 계정(따로 숨긴 계정 포함)에 태그된 글을 모읍니다.
+// 홈에 보이는 그룹 (숨긴 그룹 제외)
 function cmGroups() {
   return visiblePeople().map((p) => {
     const accs = personAccounts(p, true);
@@ -58,9 +49,8 @@ function cmGroups() {
   }).filter((g) => g.ids.length);
 }
 const cmAcctLabel = (t) => (t.handle ? "@" + t.handle : t.channelId || t.id.split(":").slice(1).join(":"));
-// 계정 ID가 들어 있는(홈에 보이는) 그룹들. 한 계정이 여러 그룹에 들 수 있습니다
 const cmGroupsOf = (id) => cmGroups().filter((g) => g.ids.includes(id));
-// 그룹 고르기 메뉴: 누른 칩 아래에 작게 띄웁니다(바깥을 누르거나 Esc·스크롤하면 닫힘)
+// 그룹 고르기 메뉴
 function cmGroupMenu(anchor, groups, onPick, title) {
   const old = document.querySelector(".cm-gmenu");
   if (old) { const same = old._anchor === anchor; old._close(); if (same) return; }
@@ -84,8 +74,7 @@ function cmGroupMenu(anchor, groups, onPick, title) {
 const cmGrpView = (g) => (g ? { t: "grp", key: g.key, name: g.name, ids: g.ids } : { t: "all" });
 
 /* ---------- 화면 이동 · 주소(#c/…) ---------- */
-// 주소: #c 목록 · #c/all 전체 · #c/g/<그룹> 그룹 · #c/s 스크랩 · #c/<번호> 글 하나. 펼친 글은 뒤에 /<번호>(예: #c/all/12)
-// 커뮤니티 안의 스크랩만 보기는 /s를 붙입니다(예: #c/all/s, #c/g/<그룹>/s/12).
+// #c · #c/all · #c/g/<그룹> · #c/<번호>, 스크랩은 /s
 function cmViewHash(v) {
   const h = v.t === "list" ? "#c" : v.t === "all" ? "#c/all" : v.t === "grp" ? "#c/g/" + encodeURIComponent(v.key) : "#c/" + v.id;
   return v.sc ? h + "/s" : h;
@@ -94,7 +83,7 @@ function cmHash() {
   const v = cmView;
   return cmViewHash(v) + (cmOpenId && v.t !== "post" && v.t !== "list" ? "/" + cmOpenId : "");
 }
-// 커뮤니티 안에서 보기를 바꿨을 때 주소를 맞춥니다(주소 기록은 bridge.js의 syncRoute가 한 곳에서 다룸)
+// 주소 맞추기 (기록은 bridge.js syncRoute)
 function cmSyncHash(push) {
   if (page !== "community") return;
   syncRoute(push);
@@ -107,38 +96,38 @@ function cmParseHash(h) {
   if (!parts.length) return { v: { t: "list" }, open: 0 };
   if (num(parts[0])) return { v: { t: "post", id: num(parts[0]) }, open: num(parts[0]) };
   if (parts[0] === "all") return parts[1] === "s" ? { v: { t: "all", sc: true }, open: num(parts[2]) } : { v: { t: "all" }, open: num(parts[1]) };
-  if (parts[0] === "s") return { v: { t: "all", sc: true }, open: num(parts[1]) };   // 예전 스크랩 주소 → 전체 커뮤니티의 스크랩
+  if (parts[0] === "s") return { v: { t: "all", sc: true }, open: num(parts[1]) };   // 예전 스크랩 주소
   if (parts[0] === "g") {
     let key = "";
     try { key = decodeURIComponent(parts[1] || ""); } catch (e) {}
-    // 그룹 키는 그룹 ID(그룹 없는 계정은 "매체 @계정"). 그룹 이름으로 적힌 예전 주소도 그 그룹으로
+    // 예전 그룹 이름 주소도 지원
     const g = cmGroups().find((x) => x.key === key) || cmGroups().find((x) => x.p.group && x.p.group === key);
-    if (!g) return { v: { t: "list" }, open: 0 };   // 그룹이 없어졌으면 목록으로
+    if (!g) return { v: { t: "list" }, open: 0 };
     return parts[2] === "s" ? { v: { ...cmGrpView(g), sc: true }, open: num(parts[3]) } : { v: cmGrpView(g), open: num(parts[2]) };
   }
   return { v: { t: "list" }, open: 0 };
 }
-// 다른 화면으로 이동: 보기 상태를 새로 정하고 불러옵니다. push: 뒤로 가기로 돌아올 수 있게 주소 기록을 남김
+// 보기 바꾸고 불러오기
 function cmGo(v, open, push = true) {
   cmCloseWrite(); cmCloseNotif();
   cmView = v; cmCat = ""; cmQ = ""; cmOpenId = open || 0; cmOpenPushed = false; cmReply = null; cmTagF = null; cmEditCmt = 0;
   cmSeenBefore = Infinity; cmPosts = []; cmHot = []; cmMore = false; cmCounts = {}; cmMissing = "";
   if (v.t === "all") cmTags = null;
   $("cmFind").value = "";
-  if (page !== "community") { page = "community"; applyPage(); }   // applyPage → cmShown(true)가 불러옵니다
+  if (page !== "community") { page = "community"; applyPage(); }
   else cmLoad();
   cmSyncHash(push);
   $("communityPanel").scrollTop = 0; window.scrollTo(0, 0);
   cmRefreshBadges();
 }
 function cmOpenGroup(g) { cmGo(cmGrpView(g)); }
-// 글 하나로 바로(알림·관리 탭·공유 주소). cid가 있으면 그 댓글을 찾아 보여 줍니다.
+// 글 하나로 바로 (cid면 그 댓글로)
 function cmGoPost(pid, cid) { cmFocusCmt = cid || 0; delete cmCmts[pid]; cmGo({ t: "post", id: pid }, pid); }
-// 주소(#c/…)대로 커뮤니티 화면을 엽니다(bridge.js의 applyRoute가 부름: 연결됐을 때·뒤로/앞으로 가기·주소 직접 입력)
+// 주소대로 열기 (bridge.js applyRoute)
 function cmApplyHash() {
   const r = cmParseHash(location.hash);
   if (!r || !connected) return false;
-  // 같은 커뮤니티 안에서 펼친 글만 바뀐 경우(뒤로/앞으로 가기): 목록을 다시 불러오지 않고 보던 글 목록·자리 그대로
+  // 펼친 글만 바뀌었으면 목록 다시 안 불러옴
   if (page === "community" && !cmW && r.v.t !== "post" && r.v.t !== "list" && cmViewHash(r.v) === cmViewHash(cmView)) {
     if (!r.open) { if (cmOpenId) cmCloseOpen(); return true; }
     if (r.open === cmOpenId) return true;
@@ -148,7 +137,7 @@ function cmApplyHash() {
   return true;
 }
 
-// 홈의 사람별 그룹 머리줄에 붙는 '커뮤니티' 버튼
+// 그룹 머리줄의 커뮤니티 버튼
 function cmBtn(r) {
   const b = el("button", { type: "button", class: "pcomm", title: "이 그룹의 커뮤니티 글 보기", "aria-label": dispName(r) + " 커뮤니티" });
   b.innerHTML = CM_BUBBLE;
@@ -156,20 +145,20 @@ function cmBtn(r) {
   return b;
 }
 
-/* ---------- 표시(위쪽 버튼의 알림 수·새 글 점, 관리 버튼의 신고 수) ---------- */
-// store.js가 30초마다 상태를 읽을 때 서버가 같이 보내 줍니다(d.cm). 커뮤니티 안에서 화면을 옮길 때도 따로 받아 옵니다(cmRefreshBadges).
+/* ---------- 알림 수·새 글 점 ---------- */
+// store.js 상태(d.cm)에서 받음
 function cmBadges(b) {
   if (!b) return;
   cmBadge = { notif: Number(b.notif) || 0, newPosts: !!b.newPosts, reports: Number(b.reports) || 0 };
   cmPaintBadges();
 }
-// 커뮤니티 안에서 화면을 옮길 때마다(목록·그룹·글 열기·닫기·뒤로 가기) 알림 수를 다시 받아 옵니다. 너무 잦지 않게 2초에 한 번까지
+// 화면 옮길 때 다시 받기 (2초에 한 번까지)
 let cmBadgeAt = 0;
 function cmRefreshBadges() {
   const now = Date.now();
   if (now - cmBadgeAt < 2000) return;
   cmBadgeAt = now;
-  cmCall("badges", {}).then(cmBadges).catch(() => {});   // 실패해도 30초 주기 값은 그대로
+  cmCall("badges", {}).then(cmBadges).catch(() => {});
 }
 function cmPaintBadges() {
   const nc = $("navCommunity"), na = $("navAdmin"), n = cmBadge.notif;
@@ -187,9 +176,9 @@ function cmPaintBadges() {
 }
 
 /* ---------- 불러오기 ---------- */
-// 커뮤니티 화면이 보이거나 사라질 때(bridge.js의 applyPage)
+// 커뮤니티 화면 보이기/숨기기 (bridge.js applyPage)
 function cmShown(on) {
-  if (!on) { cmCloseWrite(); cmCloseNotif(); cmPaintBadges(); return; }   // 주소는 옮겨 간 화면이 적음(bridge.js의 goPage)
+  if (!on) { cmCloseWrite(); cmCloseNotif(); cmPaintBadges(); return; }
   cmLoad();
   cmSyncHash(true);
   cmPaintBadges();
@@ -203,7 +192,7 @@ async function cmLoad(more) {
       const res = await cmCall("summary", { groups });
       if (gen !== cmGen) return;
       cmSum = res; cmRender();
-      cmBadge.newPosts = false; cmPaintBadges();   // 커뮤니티 목록을 봤으니 새 글 점은 끔(서버도 같이 적음)
+      cmBadge.newPosts = false; cmPaintBadges();   // 새 글 점 끔
     } catch (e) { if (gen === cmGen) { cmSum = null; cmRender(); showErr(e); } }
     return;
   }
@@ -223,7 +212,7 @@ async function cmLoad(more) {
   if (v.t === "all" && !more && !cmTags) cmLoadTags();
   const ids = v.t === "grp" ? v.ids : cmTagF ? [cmTagF.id] : [];
   const mine = v.t === "all" && cmMine;
-  const scope = cmTagF || mine || v.sc ? "" : v.t === "all" ? "all" : v.t === "grp" ? "g:" + v.key : "";   // 거른 목록을 봤다고 '여기까지 봄'으로 적지 않음
+  const scope = cmTagF || mine || v.sc ? "" : v.t === "all" ? "all" : v.t === "grp" ? "g:" + v.key : "";   // 거른 목록은 '여기까지 봄'으로 안 적음
   try {
     const res = await cmCall("list", { ids, cat: cmCat, q: cmQ, offset: more ? cmPosts.length : 0, scrap: !!v.sc, mine, scope });
     if (gen !== cmGen) return;
@@ -249,33 +238,31 @@ async function cmLoadTags() {
   try { cmTags = await cmCall("tagStats", {}); } catch (e) { cmTags = []; }
   if (cmView.t === "all") cmRender();
 }
-// 다른 탭에 갔다가 돌아오면(글쓰기·수정 중이 아니면) 새 글·댓글을 다시 읽습니다.
+// 다른 탭에서 돌아오면 다시 읽기
 document.addEventListener("visibilitychange", () => {
   if (document.hidden || page !== "community" || $("communityPanel").hidden || !$("cmWrite").hidden || cmEditCmt) return;
   const a = document.activeElement;
-  if (a && a.closest && a.closest("#cmList input, #cmList textarea")) return;   // 댓글을 쓰는 중이면 그대로 둠
+  if (a && a.closest && a.closest("#cmList input, #cmList textarea")) return;   // 댓글 쓰는 중이면 그대로
   cmLoad();
   if (cmOpenId && cmView.t !== "post") cmLoadCmts(cmOpenId);
 });
 
 /* ---------- 그리기 ---------- */
-// 화면 이름(돌아가기 버튼에 씀)
 const cmViewName = (v) => (v.t === "list" ? "커뮤니티" : v.t === "all" ? "전체 커뮤니티" : v.t === "grp" ? v.name : "글") + (v.sc ? " · 스크랩" : "");
-// 왼쪽 위 돌아가기 버튼: 어디로 돌아가는지 글자로 보여 줍니다(글쓰기 → 쓰기 전 화면, 펼친 글 → 그 커뮤니티 글 목록, 커뮤니티 → 커뮤니티 목록)
+// 왼쪽 위 돌아가기
 function cmBackTo() {
   const v = cmView;
   if (cmW) return { label: cmOpenId ? "글" : cmViewName(v), go: () => cmCloseWrite() };
   if (v.t === "list") return null;
-  // 펼친 글 → 그 커뮤니티 글 목록. 목록에서 눌러 연 글이면 주소 기록도 한 칸 뒤로(브라우저 뒤로 가기와 같게)
   if (v.t !== "post" && cmOpenId) return { label: cmViewName(v), go: () => (cmOpenPushed ? history.back() : cmCloseOpen()) };
   return { label: "커뮤니티", go: () => { cmQ = ""; $("cmFind").value = ""; cmGo({ t: "list" }); } };
 }
-// 지금 보고 있는 글(글 화면일 때): 펼친 글, 또는 글 하나 화면의 글
+// 지금 보고 있는 글
 function cmCurPost() {
   if (cmW || cmView.t === "list" || !cmOpenId) return null;
   return cmPosts.find((x) => x.id === cmOpenId) || cmHot.find((x) => x.id === cmOpenId) || null;
 }
-// 스크랩하기/빼기(글 아래 버튼·글 화면 머리줄 버튼)
+// 스크랩 토글
 async function cmScrapToggle(p, btn) {
   if (btn) btn.disabled = true;
   try {
@@ -285,10 +272,10 @@ async function cmScrapToggle(p, btn) {
     if (cmView.sc && !r.scrapped) { cmPosts = cmPosts.filter((x) => x.id !== p.id); cmCounts[cmCat] = Math.max(0, (cmCounts[cmCat] || 1) - 1); cmDropOpen(); }
     cmRender();
   } catch (e) { showErr(e); }
-  finally { if (btn) btn.disabled = false; }   // 실패해서 다시 그리지 않았을 때도 버튼을 풀어 줌
+  finally { if (btn) btn.disabled = false; }
 }
-// 글 목록에서 글 열기: 그 글만 보이는 글 화면. push: 주소 기록을 남겨 뒤로 가기(브라우저·왼쪽 위 버튼)로 글 목록에 돌아옴
-let cmListScroll = 0, cmOpenPushed = false;   // cmOpenPushed: 지금 글이 목록에서 새 주소 기록으로 열렸는지(바로 앞 기록이 글 목록)
+// 글 화면으로 열기
+let cmListScroll = 0, cmOpenPushed = false;
 function cmOpenInList(id, push) {
   cmListScroll = $("cmList").scrollTop;
   cmOpenId = id; cmReply = null; cmEditCmt = 0; cmOpenPushed = true;
@@ -297,19 +284,18 @@ function cmOpenInList(id, push) {
   if (!cmCmts[id]) cmLoadCmts(id);
   cmRefreshBadges();
 }
-// 글 화면의 글이 없어졌을 때(지움·스크랩만 보기에서 뺌·없는 글) 글 목록으로: 목록에서 열었으면 주소 기록도 한 칸 뒤로
-// (안 그러면 기록에 같은 글 목록이 두 번 남아 뒤로 가기를 두 번 눌러야 함). 다시 그리기·불러오기는 부른 쪽에서
+// 글이 없어졌을 때 목록으로
 function cmDropOpen() {
   const pushed = cmOpenPushed;
   cmOpenId = 0; cmOpenPushed = false;
-  if (pushed) { lastRouteHash = cmHash(); history.back(); }   // 돌아간 주소는 이미 지금 화면이라 onRouteNav가 다시 그리지 않음(bridge.js)
+  if (pushed) { lastRouteHash = cmHash(); history.back(); }
   else cmSyncHash(false);
 }
-// 펼친 글 닫기: 그 커뮤니티의 글 목록으로, 보던 자리로 돌아갑니다
+// 펼친 글 닫기
 function cmCloseOpen() {
   cmOpenId = 0; cmOpenPushed = false; cmReply = null; cmEditCmt = 0;
   cmSyncHash(false);
-  if (cmHotApply()) { cmRefreshBadges(); return; }   // '인기글' 분류는 목록을 다시 불러옴
+  if (cmHotApply()) { cmRefreshBadges(); return; }   // 인기글 분류면 다시 불러옴
   cmRender();
   requestAnimationFrame(() => { $("cmList").scrollTop = cmListScroll; });
   cmRefreshBadges();
@@ -317,21 +303,17 @@ function cmCloseOpen() {
 function cmRender(loading) {
   const v = cmView, list = v.t === "list";
   const back = cmBackTo(), panel = $("communityPanel");
-  // 그릴 때마다 비우고 아래에서 다시 채움: 글 화면의 버튼(cmOpenEl), 위 칸의 태그된 계정·태그 거르기(전체 커뮤니티 글 목록)
   $("cmPostActs").textContent = ""; $("cmPostActs").hidden = true;
   $("cmTagSlot").textContent = "";
-  // 돌아가기: 버튼은 화살표만, 돌아갈 곳 이름은 그 오른쪽에 글자로(#cmBackTo). 지금 화면 제목이 보이면 "돌아갈 곳 › 제목"
   $("cmBack").hidden = $("cmBackTo").hidden = !back;
   if (back) { $("cmBackTo").textContent = back.label; $("cmBack").setAttribute("aria-label", back.label + "(으)로 돌아가기"); $("cmBack").title = back.label + "(으)로 돌아가기"; }
-  // 글쓰기·수정은 따로 된 화면(목록·분류 줄을 가리고 쓰는 칸만), 글은 펼치면 그 글만 보이는 화면
   const single = !list && v.t !== "post" && !!cmOpenId;
   panel.classList.toggle("cm-writing", !!cmW);
-  panel.classList.toggle("cm-reading", single || v.t === "post");   // 글 화면(펼친 글·글 하나): 머리줄은 돌아가기와 글 버튼·알림만
+  panel.classList.toggle("cm-reading", single || v.t === "post");
   if (cmW) { const h = $("cmTitle"); h.textContent = cmW.edit ? "글 수정" : "글쓰기"; h.title = h.textContent; $("cmCount").textContent = ""; h.hidden = false; return; }
   $("cmCats").hidden = list || v.t === "post";
-  $("cmNew").hidden = v.t === "post";   // 커뮤니티 목록에서 쓰면 전체 커뮤니티에, 스크랩만 보는 중이면 그 커뮤니티에 올라갑니다
-  // 스크랩 버튼: 목록에서는 스크랩 화면으로, 전체·그룹 커뮤니티에서는 그 커뮤니티의 스크랩 글만 보기(켜고 끄기).
-  // 글 화면에서는 숨기고 머리줄 버튼 줄(#cmPostActs)의 '이 글 스크랩' 버튼을 씀
+  $("cmNew").hidden = v.t === "post";
+  // 스크랩 버튼
   const sb = $("cmScrap"), inComm = (v.t === "all" || v.t === "grp") && !single;
   const cur = cmCurPost();
   sb.hidden = !list && !inComm;
@@ -346,7 +328,7 @@ function cmRender(loading) {
   $("cmFind").placeholder = list ? "커뮤니티 찾기 (그룹 이름·@아이디)" : "글 검색 (제목·내용·쓴 사람·태그)";
   $("cmFind").setAttribute("aria-label", $("cmFind").placeholder);
   const h = $("cmTitle");
-  // 글 화면: 머리줄에는 돌아가기와 버튼만(분류·제목은 글 본문 맨 위, cmOpenEl). 돌아가기와 같은 말이 두 번 나오지 않게 제목은 숨김. 글을 아직 못 받았으면 "글"
+  // 글 화면 머리줄은 돌아가기와 버튼만
   h.hidden = !!cur;
   h.textContent = (list ? "커뮤니티" : v.t === "all" ? "전체 커뮤니티" : v.t === "grp" ? v.name : "글") + (v.sc ? " · 스크랩" : "");
   h.title = h.textContent;
@@ -355,7 +337,7 @@ function cmRender(loading) {
   const box = $("cmList");
   box.textContent = ""; box.className = "cm-list cm-sec";
   if (single) {
-    // 펼친 글 하나만(목록·인기글에서 찾음). 목록에 없으면(주소로 바로 들어옴 등) 글 하나 화면으로 엽니다
+    // 목록에 없으면 글 하나 화면으로
     const p = cmPosts.find((x) => x.id === cmOpenId) || cmHot.find((x) => x.id === cmOpenId);
     $("cmCount").textContent = "";
     if (p) { box.appendChild(cmPostEl(p, cmHot.some((x) => x.id === p.id) && !cmCat && !cmQ)); box.scrollTop = 0; return; }
@@ -374,14 +356,13 @@ function cmRender(loading) {
     cmPosts.forEach((p) => box.appendChild(cmPostEl(p, false)));
     return;
   }
-  // 태그된 계정 칸·태그 거르기 표시는 위 칸(#cmTagSlot)에
   if (v.t === "all" && !cmQ) $("cmTagSlot").appendChild(cmTagPanel());
   if (cmTagF) $("cmTagSlot").appendChild(cmFilterEl());
   const n = cmCounts[cmCat] || 0;
   $("cmCount").textContent = loading && !cmPosts.length ? "" : (cmQ ? "검색 결과 " : "글 ") + n + "개";
   if (loading && !cmPosts.length) { box.appendChild(el("p", { class: "cm-empty", text: "불러오는 중…" })); return; }
   const hot = !cmCat && !cmQ && !v.sc ? cmHot : [];
-  const rest = cmPosts;   // 위쪽 인기글에 뜬 글도 아래 목록에 그대로 나옵니다
+  const rest = cmPosts;
   if (!hot.length && !rest.length) {
     box.appendChild(el("p", { class: "cm-empty", text: cmQ ? "검색 결과가 없습니다." : v.t === "all" && cmMine && !cmTagF ? "내가 추적하는 계정이 태그된 글이 없습니다. 위쪽 ‘내 추적 계정 글만’을 끄면 모든 글이 보입니다." : v.sc ? "이 커뮤니티에서 스크랩한 글이 없습니다. 위쪽 ‘스크랩’을 다시 누르면 모든 글이 보입니다." : cmCat ? "이 분류에는 아직 글이 없습니다." : "아직 글이 없습니다. 첫 글을 써 보세요." }));
     return;
@@ -398,7 +379,7 @@ function cmRender(loading) {
 
 function cmRenderList() {
   const box = $("cmList");
-  box.textContent = ""; box.className = "cm-list cm-sec cm-grid";   // 커뮤니티마다 카드 하나(화면이 좁으면 한 줄에 하나씩)
+  box.textContent = ""; box.className = "cm-list cm-sec cm-grid";
   const q = $("cmFind").value.trim().toLowerCase();
   const sum = cmSum || { all: null, groups: {}, scraps: 0 };
   const info = (s) => (s ? el("span", { class: "cm-cmeta", text: "글 " + s.n + "개" + (s.last ? " · " + cmAgo(s.last.at) : "") }) : el("span", { class: "cm-cmeta", text: cmSum ? "글 0개" : "…" }));
@@ -410,7 +391,7 @@ function cmRenderList() {
     return c;
   };
   const groups = cmGroups();
-  // 글이 있는 그룹을 먼저(최근 글 순), 나머지는 홈 그룹 순서대로
+  // 글 있는 그룹 먼저
   const at = (g) => { const s = sum.groups[g.key]; return s && s.last ? s.last.at : 0; };
   const shown = groups.filter((g) => !q || [g.name, g.key, ...g.accs.flatMap((t) => [t.handle || "", t.channelId || "", groupsOf(t).join(" "), PLATFORM[t.platform]])].join(" ").toLowerCase().includes(q))
     .map((g, i) => ({ g, i })).sort((a, b) => at(b.g) - at(a.g) || a.i - b.i).map((x) => x.g);
@@ -420,7 +401,6 @@ function cmRenderList() {
     const face = el("span", { class: "cm-cface all" }); face.innerHTML = LOGO_SVG;
     box.appendChild(card(face, "전체 커뮤니티", info(sum.all), sum.all, () => cmOpenGroup(null), newPill(sum.all)));
   }
-  // 스크랩은 카드 대신 머리줄(검색칸 옆)의 작은 버튼으로
   $("cmScrap").querySelector(".n").textContent = cmSum && sum.scraps ? String(sum.scraps > 99 ? "99+" : sum.scraps) : "";
   $("cmScrap").setAttribute("aria-label", "스크랩" + (cmSum ? " " + (sum.scraps || 0) + "개" : ""));
   shown.forEach((g) => {
@@ -443,9 +423,9 @@ function cmRenderCats() {
     b.addEventListener("click", () => { if (cmCat === k) return; cmCat = k; cmOpenId = 0; cmPosts = []; cmSyncHash(false); cmLoad(); });
     bar.appendChild(b);
   });
-  // 전체 커뮤니티: 내가 추적하는 계정(숨긴 계정 포함)이 태그된 글만 보기. 분류·검색·태그 거르기와 같이 쓸 수 있습니다.
+  // 내 추적 계정 글만 보기
   if (cmView.t === "all") {
-    const n = userAccs().length;   // 공지 계정은 세지 않음(추적 계정이 없으면 버튼이 꺼짐)
+    const n = userAccs().length;   // 공지 계정 제외
     const b = el("button", { type: "button", class: "cm-mine" + (cmMine ? " on" : ""), role: "switch", "aria-checked": String(cmMine),
       title: n ? "내가 추적하는 계정 " + n + "개 중 하나라도 태그된 글만 봅니다" : "추적하는 계정이 없습니다" }, [el("span", { class: "sw", "aria-hidden": "true" }), document.createTextNode("내 추적 계정 글만")]);
     if (!n && !cmMine) b.disabled = true;
@@ -458,8 +438,7 @@ function cmRenderCats() {
   }
 }
 
-// 계정 태그 칩. 내가 추적 중인(홈에 보이는) 계정이면 누르면 그 그룹 커뮤니티로 갑니다.
-// addable: 내가 추적하지 않는 계정이면 옆에 '＋'(내 추적 계정에 추가)를 붙입니다(펼친 글의 태그 줄).
+// 계정 태그 칩
 function cmTagEl(t, addable) {
   const gs = cmGroupsOf(t.id);
   const mine = trackedOf(t.id);
@@ -472,15 +451,14 @@ function cmTagEl(t, addable) {
     return el("span", { class: "cm-tpair" }, [chip, add]);
   }
   if (!gs.length) return el("span", { class: "cm-chip", title: PLATFORM[t.platform] + " " + label }, kids);
-  // 그룹이 하나면 바로 그 커뮤니티로, 여러 그룹에 든 계정이면 고르는 메뉴
+  // 그룹이 여러 개면 고르는 메뉴
   const b = el("button", { type: "button", class: "cm-chip go", title: gs.length === 1 ? gs[0].name + " 커뮤니티로" : "그룹 " + gs.length + "개 중 골라서 커뮤니티로", "aria-haspopup": gs.length > 1 ? "menu" : "false" }, kids);
   b.addEventListener("click", (e) => { e.stopPropagation(); if (gs.length === 1) cmOpenGroup(gs[0]); else cmGroupMenu(b, gs, cmOpenGroup, label + " 이(가) 든 그룹"); });
   return b;
 }
 
 /* ---------- 전체 커뮤니티: 태그된 계정 ---------- */
-// 전체 글에서 태그된 계정을 내 그룹별로 묶고, 내가 추적하지 않는 계정은 매체별로 모아 바로 추가할 수 있게 합니다.
-// 계정을 누르면 그 계정이 태그된 글만 봅니다.
+// 태그된 계정을 내 그룹별로 묶음
 function cmTagPanel() {
   const stats = cmTags || [];
   const det = el("details", { class: "cm-tagbox" });
@@ -493,7 +471,7 @@ function cmTagPanel() {
   const groups = cmGroups(), byGroup = new Map(), hiddenMine = [], others = {};
   stats.forEach((t) => {
     if (trackedOf(t.id)) {
-      const gs = groups.filter((x) => x.ids.includes(t.id));   // 여러 그룹에 든 계정은 그룹마다
+      const gs = groups.filter((x) => x.ids.includes(t.id));
       gs.forEach((g) => { if (!byGroup.has(g.key)) byGroup.set(g.key, { g, list: [] }); byGroup.get(g.key).list.push(t); });
       if (!gs.length) hiddenMine.push(t);
     } else (others[t.platform] = others[t.platform] || []).push(t);
@@ -524,7 +502,7 @@ function cmTagChip(t, addable) {
   add.addEventListener("click", () => cmAddTagAcct(t, label));
   return el("span", { class: "cm-tpair" }, [b, add]);
 }
-// 태그된 계정을 내 추적 계정으로 추가: 계정 ID는 태그 그대로(그 계정 태그 글이 바로 그룹 커뮤니티에 이어지게)
+// 태그된 계정을 내 추적 계정으로 추가
 async function cmAddTagAcct(t, label) {
   const p = t.platform, key = t.id.slice(p.length + 1), lab = String(t.label || "").trim().replace(/^@/, "");
   const acc = { id: t.id, platform: p, handle: "" };
@@ -538,7 +516,7 @@ async function cmAddTagAcct(t, label) {
   const pk = await pickPeriod();
   if (!pk) return;
   acc.days = pk.days;
-  if (pk.group) acc.group = pk.group;   // addAccount가 그 이름의 그룹에 넣음(없으면 새 그룹)
+  if (pk.group) acc.group = pk.group;
   if (await addAccount(acc)) { toast(label + " 을(를) 추가했습니다."); cmRender(); }
 }
 function cmFilterEl() {
@@ -567,7 +545,7 @@ function cmLinkEl(u) {
   a.append(el("b", { text: (plat ? PLATFORM[plat] : host) + " 열기 ↗" }), el("span", { text: u.replace(/^https?:\/\/(www\.)?/, "") }));
   return a;
 }
-// 이미 모은 글: 썸네일 카드. 누르면 홈과 같은 자세히보기(영상 재생·게시물 내용)로 엽니다.
+// 모은 글 카드 (누르면 자세히보기)
 function cmItemCard(it) {
   const plat = cmSrcPlat(it.source);
   const when = it.publishedAt && !Number.isNaN(Date.parse(it.publishedAt)) ? cmAgo(Date.parse(it.publishedAt)) : it.publishedText || "";
@@ -588,14 +566,14 @@ function cmItemCard(it) {
 
 /* ---------- 글 ---------- */
 const cmIsNew = (p) => !p.mine && p.id > cmSeenBefore;
-// 사진·링크 수(없어도 0) · 쓴 사람 · 시간: 글 목록 줄과 글 화면 본문 위에 씀
+// 사진·링크 수 · 쓴 사람 · 시간
 const cmMarks = (p) => "사진 " + p.imgs.length + " · 링크 " + p.links.length + " · " + p.author + " · " + cmAgo(p.at);
-// 글 하나. 글 목록에서는 한 줄(누르면 글 화면), 글 화면(cmOpenId)에서는 본문(cmOpenEl)
+// 글 하나 (목록 줄 / 글 화면 본문)
 function cmPostEl(p, asHot) {
   const open = cmOpenId === p.id;
   const art = el("article", { class: "cm-post" + (open ? " open" : "") + (p.cat === CM_NOTICE ? " notice" : "") + (asHot || (cmCat === CM_HOT && p.hot) ? " hot" : ""), "data-pid": String(p.id) });
   if (open) { art.appendChild(cmOpenEl(p)); return art; }
-  // 태그된 계정: 첫 계정 하나 + "+N"(마우스를 올리면 모두). 그룹 커뮤니티 안에서도 그 그룹(이미 추가한) 계정을 빼지 않습니다
+  // 태그: 첫 계정 + N
   const tagBox = el("span", { class: "cm-htags" });
   if (p.tags.length) {
     const c = cmTagEl(p.tags[0]); c.classList.add("sm"); tagBox.appendChild(c);
@@ -605,7 +583,6 @@ function cmPostEl(p, asHot) {
     tagBox.addEventListener("mouseenter", () => resTip.show(tagBox, tip));
     tagBox.addEventListener("mouseleave", () => { if (resTip.isFor(tagBox)) resTip.hide(); });
   }
-  // 글 목록 줄에는 수정 여부를 적지 않습니다(글 화면 본문 위에 '수정됨')
   const meta = el("span", { class: "cm-meta", title: cmDate(p.at), text: cmMarks(p) });
   const head = el("div", { class: "cm-head", role: "button", tabindex: "0" }, [
     el("span", { class: "cm-tag", text: asHot || (cmCat === CM_HOT && p.hot) ? CM_HOT : p.cat }),
@@ -614,18 +591,17 @@ function cmPostEl(p, asHot) {
     meta,
     el("span", { class: "cm-nums" }, [el("span", { class: "cm-lk" + (p.liked ? " on" : ""), text: "♥ " + p.likes }), el("span", { class: "cm-cn", text: "댓글 " + p.comments })]),
   ]);
-  const openIt = () => cmOpenInList(p.id, true);   // 글 화면으로(닫기는 왼쪽 위 돌아가기·브라우저 뒤로 가기)
+  const openIt = () => cmOpenInList(p.id, true);
   head.addEventListener("click", (e) => { if (!e.target.closest("button")) openIt(); });
   head.addEventListener("keydown", (e) => { if ((e.key === "Enter" || e.key === " ") && e.target === head) { e.preventDefault(); openIt(); } });
   art.appendChild(head);
   return art;
 }
-// 글 정보를 바꾼 뒤(좋아요·스크랩·수정): 목록·인기글에 있는 같은 글을 모두 맞춥니다.
+// 목록·인기글의 같은 글 모두 맞춤
 function cmPatch(id, ch) { [...cmPosts, ...cmHot].filter((x) => x.id === id).forEach((x) => Object.assign(x, ch)); }
-// 글 화면에서 좋아요로 인기글이 되었거나 빠진 글(글 번호 → 글). 글 목록으로 돌아갈 때 위쪽 인기글·'인기글' 분류 수에 반영합니다(cmHotApply).
+// 인기글이 되거나 빠진 글
 const cmHotChg = new Map();
-// 글 목록으로 돌아올 때: 바뀐 글을 바로 넣고/빼서 다시 그린 뒤, 서버에서 인기글을 다시 받아 맞춥니다
-// (빠진 자리를 채울 다음 인기글은 서버만 알기 때문). '인기글' 분류를 보고 있었으면 목록 자체가 바뀌므로 다시 불러옵니다.
+// 목록으로 돌아올 때 인기글 다시 맞춤
 function cmHotApply() {
   if (!cmHotChg.size) return false;
   const chg = [...cmHotChg.values()], v = cmView;
@@ -638,11 +614,11 @@ function cmHotApply() {
     if (p.hot) cmHot.push(cmPosts.find((x) => x.id === p.id) || p);
   });
   cmHot = cmHot.sort((a, b) => b.id - a.id).slice(0, 3);
-  if (cmCat || cmQ || v.sc) return false;   // 위쪽 인기글을 안 보이는 화면: 수만 맞춤
+  if (cmCat || cmQ || v.sc) return false;
   const gen = cmGen, ids = v.t === "grp" ? v.ids : cmTagF ? [cmTagF.id] : [];
   cmCall("list", { ids, cat: "", q: "", offset: 0, scrap: false, mine: v.t === "all" && cmMine, scope: "" })
     .then((res) => {
-      if (gen !== cmGen || cmOpenId || cmCat || cmQ) return;   // 그사이 다른 화면·글로 옮겼으면 그대로
+      if (gen !== cmGen || cmOpenId || cmCat || cmQ) return;   // 그사이 화면이 바뀌었으면 그대로
       cmHot = (res.hot || []).map((h) => cmPosts.find((x) => x.id === h.id) || h);
       if (res.counts) cmCounts[CM_HOT] = res.counts[CM_HOT];
       cmRender();
@@ -651,7 +627,6 @@ function cmHotApply() {
 }
 
 function cmOpenEl(p) {
-  // 본문 맨 위 줄: 왼쪽에 분류·제목, 오른쪽에 사진·링크 · 쓴 사람 · 시간 · 수정됨 · 댓글 수
   const info = el("div", { class: "cm-pinfo", title: cmDate(p.at) + (p.editedAt ? " · 수정 " + cmDate(p.editedAt) : "") },
     [el("span", { text: cmMarks(p) + (p.editedAt ? " · 수정됨" : "") }), el("span", { class: "cm-cn", text: "댓글 " + p.comments })]);
   const ttl = el("div", { class: "cm-pttl" }, [el("span", { class: "cm-tag", text: p.cat }), el("h3", { text: p.title })]);
@@ -668,7 +643,7 @@ function cmOpenEl(p) {
   if (p.links.length) body.appendChild(el("div", { class: "cm-links" }, p.links.map((u) => (p.cards && p.cards[u] ? cmItemCard(p.cards[u]) : cmLinkEl(u)))));
   if (p.tags.length) body.appendChild(el("div", { class: "cm-tags" }, p.tags.map((t) => cmTagEl(t, true))));
   if (p.editedAt) body.appendChild(el("p", { class: "cm-editnote", text: "수정됨 · " + cmDate(p.editedAt) }));
-  // 좋아요 · 스크랩 · 링크 복사 · 수정 · 신고 · 지우기: 머리줄 오른쪽(알림 버튼 왼쪽, #cmPostActs). 하고 나면 아래쪽에 짧은 알림
+  // 좋아요 · 스크랩 · 링크 복사 · 수정 · 신고 · 지우기
   const like = el("button", { type: "button", class: "cm-like" + (p.liked ? " on" : ""), "aria-pressed": String(p.liked), text: "♥ 좋아요 " + p.likes });
   if (p.mine) { like.disabled = true; like.title = "내 글에는 좋아요를 누를 수 없습니다"; }
   like.addEventListener("click", async () => {
@@ -721,7 +696,7 @@ function cmOpenEl(p) {
   return body;
 }
 
-// 신고 창: 이유(필수)와 메모(선택). 확인하면 {reason, memo}, 취소하면 null.
+// 신고 창. {reason, memo} 또는 null
 function cmReportBox(title, what) {
   return new Promise((done) => {
     let reason = "";
@@ -747,7 +722,7 @@ function cmReportBox(title, what) {
   });
 }
 
-// 사진 크게 보기: 글 보기 창(#viewer)과 같은 틀. ‹ ›·← →로 넘기고, Esc·×·바깥 영역을 누르면 닫습니다.
+// 사진 크게 보기
 function cmLightbox(srcs, start, title) {
   let i = start;
   const prevFocus = document.activeElement;
@@ -787,8 +762,7 @@ function cmLightbox(srcs, start, title) {
 }
 
 /* ---------- 댓글 ---------- */
-// 댓글 입력 칸(글 아래 새 댓글, 또는 댓글 아래 답글). 쓰던 내용은 다시 그려도 남깁니다(cmDraft).
-// parent: 답글이 들어갈 맨 위 댓글, at: 실제로 '답글'을 누른 댓글(답글에 단 답글이면 그 답글 → 서버가 그 작성자에게도 알림), to: 그 작성자
+// 댓글 입력 칸 (쓰던 내용 유지)
 function cmCmtForm(p, parent, to, at) {
   const key = p.id + ":" + (parent || 0);
   const inp = el("input", { type: "text", maxlength: "500", placeholder: parent ? (to ? "@" + to + " 에게 답글" : "답글 달기") : "댓글 달기", "aria-label": parent ? "답글" : "댓글", autocomplete: "off" });
@@ -817,9 +791,9 @@ function cmCmtForm(p, parent, to, at) {
   });
   return f;
 }
-// 답글에 단 답글 앞의 태그("@아이디 "). 수정할 때는 고칠 수 없게 따로 보여 주고 저장할 때 다시 붙입니다(서버도 지켜 줌)
+// 답글의 @아이디 태그 (수정 불가)
 const CM_TAG_RE = /^@[a-z0-9_.-]{3,30} /;
-// 댓글 수정 칸(그 댓글 자리에)
+// 댓글 수정 칸
 function cmCmtEditForm(p, c) {
   const tag = c.parent ? (c.body.match(CM_TAG_RE) || [""])[0] : "", text0 = c.body.slice(tag.length);
   const inp = el("input", { type: "text", maxlength: String(500 - tag.length), "aria-label": tag ? tag.trim() + " 에게 단 답글 수정" : "댓글 수정", autocomplete: "off" });
@@ -897,8 +871,7 @@ function cmCommentsEl(p) {
 }
 
 /* ---------- 알림 ---------- */
-// 내 글에 달린 댓글·내 댓글에 달린 답글. 알림을 누르면 그 알림만 읽음으로 적고(모든 기기) 그 글로 가서 그 댓글을 보여 줍니다.
-// 창을 열기만 해서는 읽음이 되지 않습니다. 안 읽은 알림이 있으면 머리줄의 '모두 읽음'으로 한꺼번에 읽음.
+// 알림 창. 누른 알림만 읽음
 function cmCloseNotif() { $("cmNotif").hidden = true; $("cmBell").classList.remove("on"); $("cmBell").setAttribute("aria-expanded", "false"); }
 async function cmToggleNotif() {
   const box = $("cmNotif");
@@ -909,7 +882,7 @@ async function cmToggleNotif() {
   try { res = await cmCall("notifs", {}); } catch (e) { box.textContent = ""; box.appendChild(el("p", { class: "cm-empty sm", text: e.message })); return; }
   if (box.hidden) return;
   box.textContent = "";
-  if (typeof res.unread === "number" && res.unread !== cmBadge.notif) { cmBadge.notif = res.unread; cmPaintBadges(); }   // 알림 창을 열면 숫자도 맞춤
+  if (typeof res.unread === "number" && res.unread !== cmBadge.notif) { cmBadge.notif = res.unread; cmPaintBadges(); }   // 숫자도 맞춤
   const top = res.items.length ? res.items[0].id : 0;
   const head = el("div", { class: "cm-nhead" }, [el("b", { text: "알림" }), el("span", { class: "hint", text: "내 글의 댓글 · 내 댓글의 답글" })]);
   if (res.unread && top) {
@@ -933,7 +906,7 @@ async function cmToggleNotif() {
       el("span", { class: "cm-npost", text: "‘" + n.title + "’" }),
     ]);
     b.addEventListener("click", () => {
-      if (n.unread) {   // 이 알림만 읽음(서버가 받으면 숫자를 하나 줄임)
+      if (n.unread) {
         n.unread = false;
         cmCall("notifRead", { id: n.id }).then(() => { cmBadge.notif = Math.max(0, cmBadge.notif - 1); cmPaintBadges(); }).catch(() => {});
       }
@@ -948,9 +921,9 @@ document.addEventListener("click", (e) => {
 });
 
 /* ---------- 글쓰기 · 수정 ---------- */
-let cmW = null; // 쓰는 중인 글: { edit: 수정하는 글 번호(새 글이면 0), tags: [{id, platform, label, lock}], imgs: [사진 주소 또는 dataURL] }
+let cmW = null; // 쓰는 중인 글
 function cmCloseWrite() { const was = !!cmW; cmW = null; $("cmWrite").hidden = true; $("cmWrite").textContent = ""; $("cmWrite").classList.remove("picking"); $("cmNew").classList.remove("on"); if (was && page === "community") cmRender(); }
-// 투명한 부분이 있는 사진인지(작게 그려서 알파 값을 봄)
+// 투명한 부분이 있는지
 function cmHasAlpha(im) {
   try {
     const k = Math.min(1, 256 / Math.max(im.naturalWidth, im.naturalHeight));
@@ -962,8 +935,7 @@ function cmHasAlpha(im) {
   } catch (e) {}
   return false;
 }
-// 사진을 긴 변 CM_IMG_SIDE px로 줄입니다. 보통 사진은 JPEG, 투명 배경이 있는 사진(PNG 등)은 투명함을 살려 WebP(안 되는 브라우저는 PNG)로.
-// 서버 한도(CM_IMG_BYTES)를 넘으면 화질을 낮추고, 그래도 크면 크기를 줄여 다시 해 봅니다.
+// 사진 줄이기 (JPEG / 투명하면 WebP·PNG)
 function cmShrink(file) {
   return new Promise((res) => {
     const rd = new FileReader();
@@ -984,7 +956,7 @@ function cmShrink(file) {
             : [0.85, 0.75, 0.65].map((q) => () => c.toDataURL("image/jpeg", q));
           for (const f of tries) {
             const d = f();
-            if (alpha && !/^data:image\/(webp|png)/.test(d)) continue;   // WebP를 못 만드는 브라우저는 PNG로 나옴
+            if (alpha && !/^data:image\/(webp|png)/.test(d)) continue;
             if (fits(d)) { res(d); return; }
           }
         }
@@ -998,13 +970,13 @@ function cmShrink(file) {
   });
 }
 const cmParseLinks = (s) => [...new Set(String(s || "").split(/[\s,]+/).map((u) => u.trim()).filter(Boolean).map((u) => (/^https?:\/\//i.test(u) ? u : "https://" + u)))];
-// 모은 글의 계정 → 태그(내가 추적 중이면 내 이름표, 아니면 글쓴이 이름)
+// 모은 글의 계정 → 태그
 function cmItemTag(it) {
   if (!it || !/^(youtube|x|instagram):/.test(it.via || "")) return null;
   const mine = trackedOf(it.via);
   return { id: it.via, platform: it.via.split(":")[0], label: mine ? cmAcctLabel(mine) : (it.author || it.via.split(":").slice(1).join(":")).slice(0, 60) };
 }
-// opts.edit: 수정할 글 / opts.share: {url, item} 홈에서 '커뮤니티에 공유'로 온 글
+// opts.edit: 수정 / opts.share: 홈에서 공유
 function cmOpenWrite(opts = {}) {
   const box = $("cmWrite");
   const ed = opts.edit || null;
@@ -1027,7 +999,7 @@ function cmOpenWrite(opts = {}) {
   if (ed) { title.value = ed.title; text.value = ed.body; links.value = ed.links.join(" "); }
   if (opts.share) links.value = opts.share.url;
   if (opts.groups && opts.groups.length > 1) title.placeholder = "제목 · " + opts.groups.join(", ") + " 커뮤니티에 함께 올라감";
-  // 모은 글 찾아 넣기: 제목·작성자로 찾거나 주소를 붙여 넣으면 목록에서 골라 링크로 넣습니다(그 계정도 태그)
+  // 모은 글 찾아 넣기
   const find = el("input", { type: "search", class: "cm-wfind", placeholder: "모은 글 찾아 넣기 (제목·작성자)", "aria-label": "모은 글 찾기", autocomplete: "off" });
   const found = el("div", { class: "cm-wfound", hidden: "" });
   const sug = el("div", { class: "cm-wsug", hidden: "" });
@@ -1051,11 +1023,11 @@ function cmOpenWrite(opts = {}) {
     pick.disabled = cmW.imgs.length >= CM_IMG_MAX;
     pick.textContent = "사진 추가 (" + cmW.imgs.length + "/" + CM_IMG_MAX + ")";
   };
-  // 태그: 계정 하나씩, 또는 그룹을 눌러 그 그룹 계정을 한 번에. 그룹 계정이 모두 태그되면 그룹 칩 하나로 묶어 보입니다.
+  // 태그: 계정 하나씩 또는 그룹째
   const myAccs = () => tracked.filter((t) => t.kind !== "feed");
   const myGroups = () => {
     const m = new Map();
-    myAccs().forEach((t) => groupsOf(t).forEach((g) => { if (!m.has(g)) m.set(g, []); m.get(g).push(t); }));   // 여러 그룹에 든 계정은 그룹마다
+    myAccs().forEach((t) => groupsOf(t).forEach((g) => { if (!m.has(g)) m.set(g, []); m.get(g).push(t); }));
     return [...m].map(([name, accs]) => ({ name, accs }));
   };
   const hasTag = (id) => cmW.tags.some((x) => x.id === id);
@@ -1100,7 +1072,7 @@ function cmOpenWrite(opts = {}) {
     tagAdd.hidden = !myAccs().length;
     tagBox.appendChild(tagAdd);
   };
-  // 태그 고르기 칸: 그룹(눌러서 한 번에 넣기·빼기)과 그 계정들, 그룹에 없는 계정. 위쪽 칸으로 찾기.
+  // 태그 고르기 칸
   const drawPick = () => {
     if (tagPick.hidden) return;
     tagList.textContent = "";
@@ -1134,13 +1106,13 @@ function cmOpenWrite(opts = {}) {
     }
     if (!groups.length && !singles.length) tagList.appendChild(el("p", { class: "cm-wnone", text: "찾는 그룹·계정이 없습니다." }));
   };
-  // 고르기 칸을 열면 글쓰기 칸을 키우고(picking), 태그 줄부터 고르기 칸 끝까지 한눈에 보이게 맞춥니다.
+  // 고르기 칸 열면 글쓰기 칸 키움
   const showPick = () => {
     const w = $("cmWrite"), wr = w.getBoundingClientRect(), tb = tagBox.getBoundingClientRect(), pb = tagPick.getBoundingClientRect();
-    if (w.scrollHeight > w.clientHeight + 1) {   // 넓은 화면: 글쓰기 칸 안에서 스크롤
+    if (w.scrollHeight > w.clientHeight + 1) {
       const d = Math.min(pb.bottom - wr.bottom + 8, tb.top - wr.top - 8);
       if (d > 0) w.scrollTop += d;
-    } else {                                     // 좁은 화면: 페이지를 스크롤
+    } else {
       const d = Math.min(pb.bottom - window.innerHeight + 16, tb.top - 80);
       if (d > 0) window.scrollBy(0, d);
     }
@@ -1159,7 +1131,7 @@ function cmOpenWrite(opts = {}) {
     if (e.key === "Enter") e.preventDefault();
     if (e.key === "Escape") { e.stopPropagation(); if (tagQ.value) { tagQ.value = ""; drawPick(); } else { openPick(false); tagAdd.focus(); } }
   });
-  // 링크 중 이미 모은 글: '모은 글 n개 · 카드로 보입니다' + 그 글 계정을 태그로 제안
+  // 이미 모은 글이면 그 계정을 태그로 제안
   const drawSug = () => {
     sug.textContent = "";
     const items = cmParseLinks(links.value).map((u) => cmW.found[u]).filter(Boolean);
@@ -1201,11 +1173,11 @@ function cmOpenWrite(opts = {}) {
       if (g !== findGen || !cmW) return;
       found.textContent = "";
       if (!list.length) found.appendChild(el("p", { class: "cm-empty sm", text: "찾는 글이 없습니다(이미 모은 글에서만 찾습니다)." }));
-      // 썸네일을 못 불러오면(지워진 사진 등) 빈 칸을 남기지 않고 뺍니다
+      // 썸네일 실패하면 뺌
       const cmFoundImg = (src) => { const im = el("img", { src, alt: "", loading: "lazy", referrerpolicy: "no-referrer" }); im.onerror = () => im.remove(); return im; };
       list.forEach((it) => {
         const b = el("button", { type: "button", class: "cm-fitem" }, [
-          ...(it.thumb && thumbOk(it.thumb) ? [cmFoundImg(it.thumb)] : []),   // 썸네일 없는 글은 왼쪽 칸 없이
+          ...(it.thumb && thumbOk(it.thumb) ? [cmFoundImg(it.thumb)] : []),
           el("span", { class: "cm-iinfo" }, [el("b", { text: it.title || it.url }), el("span", { class: "cm-imeta" }, [pIcon(cmSrcPlat(it.source) || "youtube"), el("span", { text: it.author || "" })])]),
         ]);
         b.addEventListener("click", () => {
@@ -1265,7 +1237,7 @@ function cmOpenWrite(opts = {}) {
       const p = await cmCall("write", body, 30000);
       cmCloseWrite();
       if (cmView.t === "list") { toast("글을 올렸습니다. 전체 커뮤니티에서 볼 수 있습니다."); cmGo({ t: "all" }, p.id); return; }
-      // 스크랩만 보는 중에 쓴 글: 새 글은 스크랩 전이라 안 보이므로, 그 커뮤니티의 모든 글 보기로 가서 펼칩니다
+      // 스크랩만 보는 중이면 전체 글 보기로
       if (cmView.sc) { const n = { ...cmView }; delete n.sc; toast("글을 올렸습니다."); cmGo(n, p.id); return; }
       cmCat = ""; cmQ = ""; cmTagF = null; $("cmFind").value = ""; cmOpenId = p.id; cmCmts[p.id] = [];
       toast("글을 올렸습니다.");
@@ -1274,7 +1246,7 @@ function cmOpenWrite(opts = {}) {
     } catch (er) { go.disabled = false; err.textContent = er.message; err.hidden = false; }
   });
   box.textContent = ""; box.appendChild(form); box.hidden = false;
-  cmRender();   // 글쓰기 화면으로(목록·분류 줄을 가림, 왼쪽 위 돌아가기는 쓰기 전 화면으로)
+  cmRender();
   drawThumbs(); drawTags();
   if (links.value) lookup();
   box.scrollTop = 0;
@@ -1282,9 +1254,7 @@ function cmOpenWrite(opts = {}) {
 }
 
 /* ---------- 홈 자세히보기 → 커뮤니티에 공유 ---------- */
-// 그 글의 계정이 내 그룹에 있으면 그 그룹 커뮤니티에서, 아니면 전체 커뮤니티에서 글쓰기를 엽니다(링크·계정 태그를 채워서).
-// 그 계정이 여러 그룹에 들어 있으면 올릴 그룹을 고릅니다(여러 개 가능). 하나만 고르면 그 그룹 커뮤니티에서,
-// 여러 개면 전체 커뮤니티에서 고른 그룹들의 계정을 모두 태그해(고정) 글쓰기를 엽니다 → 고른 그룹 커뮤니티 모두에 보임.
+// 계정이 든 그룹 커뮤니티에서 (여러 그룹이면 고름)
 function cmShareItem(it) {
   if (!connected || !it) return;
   const acc = trackedOf(it.via);
@@ -1310,7 +1280,7 @@ function cmShareItem(it) {
 /* ---------- 버튼 연결 ---------- */
 (function () {
   $("navCommunity").addEventListener("click", () => {
-    // 다른 화면에서 오면 보던 커뮤니티 그대로, 커뮤니티 안에서 다시 누르면 커뮤니티 목록으로
+    // 커뮤니티 안에서 다시 누르면 목록으로
     if (page === "community") cmGo({ t: "list" });
     else goPage("community");
     window.scrollTo(0, 0);
@@ -1320,9 +1290,9 @@ function cmShareItem(it) {
   $("cmBell").addEventListener("click", (e) => { e.stopPropagation(); cmToggleNotif(); });
   $("cmScrap").querySelector(".ic").innerHTML = CM_STAR;
   $("cmScrap").addEventListener("click", () => {
-    const v = cmView;   // 글 화면에서는 이 버튼이 숨겨짐(글 스크랩은 #cmPostActs의 버튼)
+    const v = cmView;
     if (v.t === "all" || v.t === "grp") { const n = { ...v }; if (v.sc) delete n.sc; else n.sc = true; cmGo(n); }
-    else cmGo({ t: "all", sc: true });   // 커뮤니티 목록에서는 전체 커뮤니티의 스크랩(#c/all/s)으로
+    else cmGo({ t: "all", sc: true });
   });
   $("vShare").addEventListener("click", () => { const it = viewCtx[viewIdx]; if (!it) return; closeViewer(); cmShareItem(it); });
   let t = 0;

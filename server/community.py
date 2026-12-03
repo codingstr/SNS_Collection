@@ -1,35 +1,7 @@
-"""/api/community : 커뮤니티(모든 사용자가 같이 보는 게시판). 데이터는 app.db의 cm_ 표들에 있습니다(db.py).
+"""/api/community: 커뮤니티 게시판 (cm_ 표들)
 
-  POST /api/community  {"session": "...", "action": "...", ...}
-  성공: {"ok": true, "result": ...}   실패: {"ok": false, "error": "메시지"}
-  GET  /api/community/img/{열쇠}   글에 붙인 이미지(열쇠는 추측할 수 없는 임의 문자열이라 로그인 없이 엽니다)
-
-action
-  summary     {groups: [{key, ids: [계정 ID…]}]}     전체·그룹별 글 수·마지막 글·새 글 수, 스크랩 수(커뮤니티 목록 카드)
-  list        {ids?, cat?, q?, offset?, scrap?, mine?, scope?}   글 목록(30개씩). ids가 있으면 그 계정 중 하나라도 태그된 글만,
-                                                  scrap이면 내 스크랩만, mine이면 내가 추적하는 계정이 태그된 글만.
-                                                  scope(all / g:그룹)를 주면 첫 쪽을 읽을 때 '여기까지 봄'으로 적음
-  get         {id}                                 글 하나(글 주소 #c/번호로 바로 열 때)
-  comments    {id}                                 그 글의 댓글·답글
-  write       {cat, title, body, tags, links, imgs}   글쓰기 → 새 글
-  edit        {id, cat, title, body, tags, links, imgs}   글 수정(쓴 사람만). imgs: 남길 사진 주소(/api/community/img/…)와 새 사진(data:…)
-  delete      {id}                                 글 지우기(쓴 사람·관리자)
-  like        {id, on}                             좋아요 켜기/끄기(내 글에는 못 누름)
-  scrap       {id, on}                             스크랩 켜기/끄기
-  comment     {id, body, parent?}                  댓글(parent가 있으면 그 댓글의 답글. 답글에 단 답글이면 그 답글의 작성자도 알림) → 댓글 목록
-  editComment {id, body}                           댓글 수정(쓴 사람만) → 댓글 목록
-  delComment  {id}                                 댓글 지우기(쓴 사람·관리자) → 댓글 목록
-  report      {id, cid?, reason, memo?}            글(cid가 있으면 그 댓글) 신고. 관리자가 관리 탭에서 처리할 때까지 그대로 둠
-  notifs      {}                                   내 알림(최근 30개): 내 글에 달린 댓글 · 내 댓글에 달린 답글(답글의 답글로 나를 부른 것 포함)
-  notifRead   {id} | {upto}                        알림 하나(id: 댓글 번호)를 읽음으로 / upto(댓글 번호)까지 모두 읽음으로(cm_notifs.read)
-  badges      {}                                   안 읽은 알림 수·새 글 여부·(관리자) 신고 수. 커뮤니티 안에서 화면을 옮길 때마다(30초 주기와 별개)
-  tagStats    {}                                   전체 글에서 태그된 계정과 글 수
-  lookup      {urls}                               링크 → 이미 모은 글(카드로 보여 줄 정보)
-  findItems   {q}                                  모은 글을 제목·작성자로 찾기(글쓰기의 링크 넣기)
-
-분류: 일반·질문·소식. '공지'는 관리자만 쓰고 목록 맨 위에 붙습니다. 좋아요가 HOT_MIN개 이상인 글은 '인기글'입니다.
-글의 태그는 SNS 계정 ID(예: x:handle)라서, 같은 계정을 추적하는 다른 사용자의 그룹 커뮤니티에도 같은 글이 보입니다.
-관리자도 남의 글·댓글은 수정할 수 없고 지우기만 합니다.
+POST {"session", "action", ...} → {"ok", "result"} / {"ok": false, "error"}
+GET /api/community/img/{key}: 첨부 이미지 (로그인 불필요)
 """
 import base64
 import binascii
@@ -55,15 +27,15 @@ log = logging.getLogger("community")
 CATS = ("일반", "질문", "소식")
 NOTICE = "공지"
 HOT = "인기글"
-HOT_MIN = 3                    # 좋아요가 이만큼 모이면 인기글
-PAGE = 30                      # 한 번에 보내는 글 수
+HOT_MIN = 3                    # 좋아요 이 수 이상이면 인기글
+PAGE = 30
 TITLE_MAX, BODY_MAX, CMT_MAX, MEMO_MAX = 80, 2000, 500, 200
-TAGS_MAX, LINKS_MAX, IMGS_MAX = 20, 5, 4   # 태그 20개: 그룹을 통째로 태그해도 넉넉하게
-IMG_BYTES = 700_000            # 이미지 하나 최대 크기(화면이 보통 1280px JPEG로 줄여서 보냄 → 200KB 안팎)
-RL_POST = (20, 3600)           # 한 시간에 글 20개
-RL_EDIT = (60, 3600)           # 한 시간에 수정 60번(글·댓글 합쳐서)
-RL_CMT = (90, 3600)            # 한 시간에 댓글 90개
-RL_REPORT = (30, 3600)         # 한 시간에 신고 30번
+TAGS_MAX, LINKS_MAX, IMGS_MAX = 20, 5, 4
+IMG_BYTES = 700_000            # 이미지 하나 최대 크기
+RL_POST = (20, 3600)           # (횟수, 초)
+RL_EDIT = (60, 3600)
+RL_CMT = (90, 3600)
+RL_REPORT = (30, 3600)
 REASONS = ("스팸·광고", "욕설·비방", "부적절한 내용", "기타")
 IMG_PATH = "/api/community/img/"
 TAG_OK = re.compile(r"^(youtube|x|instagram):[^\s,]{1,200}$")
@@ -125,7 +97,7 @@ def clean_links(v) -> list:
 
 
 def decode_images(v) -> list:
-    """data:image/...;base64,... 목록 → [(mime, bytes)]. 이미지가 아니거나 너무 크면 거절합니다."""
+    """data URL 목록 → [(mime, bytes)]"""
     if not isinstance(v, list):
         return []
     if len(v) > IMGS_MAX:
@@ -148,14 +120,14 @@ def decode_images(v) -> list:
 
 
 def _limit(db, key: str, rl, msg: str):
+    """횟수 제한 검사 후 +1"""
     if rl_blocked(db, key, rl):
         raise OpError(msg)
     rl_bump(db, key, rl)
 
 
 # ---------- 링크 → 이미 모은 글 ----------
-# 글 ID는 매체의 글 번호에서 바로 나옵니다(수집 스크립트와 같은 규칙: yt:영상ID, ytpost:게시물ID, x:글번호, ig:코드).
-# 그래서 링크를 훑어 글 ID를 만든 뒤 items의 기본 키로 한 번에 찾습니다(표 전체를 뒤지지 않음, 링크 수와 관계없이 쿼리 한 번).
+# 링크 → 글 ID (yt:, ytpost:, x:, ig:) 후 items에서 한 번에 조회
 YT_VID = re.compile(r"^[\w-]{11}$")
 YT_POST = re.compile(r"^[\w-]{10,60}$")
 X_ID = re.compile(r"^\d{5,25}$")
@@ -163,6 +135,7 @@ IG_CODE = re.compile(r"^[\w-]{5,40}$")
 
 
 def link_item_id(url: str) -> str:
+    """링크 → 글 ID (모르는 링크면 빈칸)"""
     try:
         s = urlsplit(url.strip())
     except ValueError:
@@ -184,7 +157,7 @@ def link_item_id(url: str) -> str:
             return "yt:" + parts[1] if YT_VID.match(parts[1]) else ""
         if len(parts) >= 2 and parts[0] == "post":
             return "ytpost:" + parts[1] if YT_POST.match(parts[1]) else ""
-        lb = (parse_qs(s.query).get("lb") or [""])[0]   # 예전 커뮤니티 탭 주소(…/community?lb=게시물ID)
+        lb = (parse_qs(s.query).get("lb") or [""])[0]   # 예전 커뮤니티 탭 주소
         return "ytpost:" + lb if lb and YT_POST.match(lb) else ""
     if host in ("x.com", "twitter.com"):
         if "status" in parts:
@@ -205,13 +178,13 @@ def item_card(r) -> dict:
             "publishedAt": r["published_at"], "publishedText": r["published_text"], "via": r["via"] or "", "collectedAt": r["collected_at"]}
 
 
-# 모은 글 카드에 쓰는 칸. via(그 글을 모은 추적 계정)는 item_via에서 하나
+# 모은 글 카드용 칸
 ITEM_CARD_COLS = f"""id, source, url, title, author, thumb, published_at, published_text, collected_at, {thumbs.STORED_COL},
                     (SELECT MIN(v.via) FROM item_via v WHERE v.item_id = i.id) AS via"""
 
 
 def items_by_links(db, links) -> dict:
-    """{링크: 모은 글}. 모으지 않은 글의 링크는 빠집니다."""
+    """{링크: 모은 글 카드}"""
     ids = {u: i for u in dict.fromkeys(links) if isinstance(u, str) and (i := link_item_id(u))}
     if not ids:
         return {}
@@ -226,6 +199,7 @@ def like_esc(s: str) -> str:
 
 
 def find_items(db, p: dict):
+    """모은 글 찾기 (글쓰기의 링크 넣기)"""
     q = p.get("q").strip()[:80] if isinstance(p.get("q"), str) else ""
     if not q:
         return []
@@ -242,7 +216,7 @@ def find_items(db, p: dict):
 
 # ---------- '어디까지 봤는지' ----------
 def seen_get(db, uid: str, scope: str, base_sql: str = "SELECT COALESCE(MAX(id), 0) FROM cm_posts") -> int:
-    """처음이면 지금 마지막 번호를 기준으로 적어 둡니다(처음 쓰는 사람에게 예전 글이 모두 '새 글'로 보이지 않게)."""
+    """마지막으로 본 글 번호 (처음이면 지금 번호로 기록)"""
     r = db.execute("SELECT last_id FROM cm_seen WHERE user_id = ? AND scope = ?", (uid, scope)).fetchone()
     if r:
         return r[0]
@@ -260,14 +234,13 @@ def max_post_id(db) -> int:
     return db.execute("SELECT COALESCE(MAX(id), 0) FROM cm_posts").fetchone()[0]
 
 
-# 내 알림: 댓글을 달 때 정해 둔 받는 사람(cm_notifs, notify_targets) 중 나. 지운 댓글은 빼고. 인자: (사용자)
-# 읽음은 같은 줄의 read(1이면 읽음)
+# 내 알림 (지운 댓글 제외)
 NOTIF_SQL = """FROM cm_notifs n JOIN cm_comments c ON c.id = n.comment_id JOIN cm_posts p ON p.id = c.post_id
                WHERE n.user_id = ? AND c.deleted = 0"""
 
 
 def badges(db, uid: str, is_admin: bool) -> dict:
-    """화면이 30초마다 상태를 읽을 때 같이 보내는 표시: 안 읽은 알림 수, 커뮤니티 새 글 여부, (관리자) 처리할 신고 수."""
+    """안 읽은 알림 수, 새 글 여부, (관리자) 신고 수"""
     n = db.execute(f"SELECT COUNT(*) {NOTIF_SQL} AND n.read = 0", (uid,)).fetchone()[0]
     visit = seen_get(db, uid, "visit")
     new = db.execute("SELECT EXISTS(SELECT 1 FROM cm_posts WHERE id > ? AND author != ?)", (visit, uid)).fetchone()[0]
@@ -288,13 +261,12 @@ def notifs(db, user):
 
 
 def notif_read(db, user, p: dict):
-    """알림 읽음: {id}는 그 알림 하나(알림을 눌렀을 때), {upto}는 그 번호까지 모두(모두 읽음)."""
+    """알림 읽음 ({id} 하나 / {upto} 까지)"""
     uid = user["id"]
     key = "id" if "id" in p else "upto"
     n = p.get(key)
     if isinstance(n, bool) or not isinstance(n, int) or n < 0:
         raise OpError("알림 번호가 올바르지 않습니다.")
-    # 내 줄(user_id = 나)만 바꾸므로 남의 알림 번호를 보내도 아무 일도 없습니다
     if key == "id":
         db.execute("UPDATE cm_notifs SET read = 1 WHERE user_id = ? AND comment_id = ?", (uid, n))
     else:
@@ -321,12 +293,12 @@ def post_dict(r, user, scrapped=False, reported=False, cards=None, tags=(), imgs
         "hot": r["cat"] != NOTICE and r["likes"] >= HOT_MIN,
         "mine": mine, "canEdit": mine, "canDel": mine or bool(user["is_admin"]),
         "scrapped": scrapped, "reported": reported,
-        "cards": {u: cards[u] for u in links if u in cards},   # 링크 중 이미 모은 글(썸네일 카드로 보여 줌)
+        "cards": {u: cards[u] for u in links if u in cards},
     }
 
 
 def posts_out(db, user, rows) -> list:
-    """글 목록을 화면 형식으로: 내 스크랩·신고 여부와 링크의 '모은 글' 카드를 한 번에 붙입니다."""
+    """글 목록 → 화면 형식 (스크랩·신고·카드·태그·이미지)"""
     if not rows:
         return []
     ids = [r["id"] for r in rows]
@@ -334,7 +306,7 @@ def posts_out(db, user, rows) -> list:
     scr = {x[0] for x in db.execute(f"SELECT post_id FROM cm_scraps WHERE user_id = ? AND post_id IN ({marks})", (user["id"], *ids))}
     rep = {x[0] for x in db.execute(f"SELECT post_id FROM cm_reports WHERE reporter = ? AND comment_id IS NULL AND post_id IN ({marks})", (user["id"], *ids))}
     cards = items_by_links(db, [u for r in rows for u in json.loads(r["links"])])
-    tags, imgs = {}, {}   # 글마다 태그한 계정·첨부 이미지(붙인 순서대로)
+    tags, imgs = {}, {}
     for t in db.execute(f"SELECT post_id, tag, platform, label FROM cm_tags WHERE post_id IN ({marks}) ORDER BY post_id, pos", ids):
         tags.setdefault(t["post_id"], []).append({"id": t["tag"], "platform": t["platform"], "label": t["label"]})
     for m in db.execute(f"SELECT post_id, key FROM cm_images WHERE post_id IN ({marks}) ORDER BY post_id, pos", ids):
@@ -354,7 +326,7 @@ def one_post(db, user, pid: int) -> dict:
 
 
 def my_tracked_ids(db, uid: str) -> list:
-    """이 사용자가 추적하는 계정 ID(태그와 같은 형식). 숨긴 계정도 포함합니다."""
+    """내 추적 계정 ID (숨김 포함)"""
     row = db.execute("SELECT tracked FROM user_state WHERE user_id = ?", (uid,)).fetchone()
     try:
         lst = json.loads(row["tracked"]) if row else []
@@ -364,29 +336,29 @@ def my_tracked_ids(db, uid: str) -> list:
 
 
 def scope(ids: list):
-    """계정 ID들 중 하나라도 태그된 글(없으면 모든 글)."""
+    """계정 ID 중 하나라도 태그된 글 조건"""
     if not ids:
         return "1", []
     return f"p.id IN (SELECT post_id FROM cm_tags WHERE tag IN ({','.join('?' * len(ids))}))", list(ids)
 
 
 def list_posts(db, user, p: dict):
+    """글 목록 (30개씩, 분류별 수, 첫 쪽 인기글)"""
     sw, args = scope(clean_ids(p.get("ids")))
     where, wargs = [sw], list(args)
     if p.get("scrap") is True:
         where.append("p.id IN (SELECT post_id FROM cm_scraps WHERE user_id = ?)")
         wargs.append(user["id"])
-    if p.get("mine") is True:   # 내가 추적하는 계정 중 하나라도 태그된 글만(전체 커뮤니티의 '내 추적 계정 글만')
+    if p.get("mine") is True:   # 내 추적 계정 글만
         mids = my_tracked_ids(db, user["id"])
         where.append(f"p.id IN (SELECT post_id FROM cm_tags WHERE tag IN ({','.join('?' * len(mids))}))" if mids else "0")
         wargs += mids
     q = p.get("q").strip()[:60] if isinstance(p.get("q"), str) else ""
-    for w in q.lower().split()[:5]:   # 띄어 쓴 낱말이 모두 들어 있는 글(제목·본문·쓴 사람·태그 이름)
+    for w in q.lower().split()[:5]:   # 낱말 모두 포함
         where.append("(LOWER(p.title) LIKE ? ESCAPE '\\' OR LOWER(p.body) LIKE ? ESCAPE '\\' OR p.author LIKE ? ESCAPE '\\'"
                      " OR EXISTS(SELECT 1 FROM cm_tags t WHERE t.post_id = p.id AND (LOWER(t.label) LIKE ? ESCAPE '\\' OR t.tag LIKE ? ESCAPE '\\')))")
         wargs += [like_esc(w)] * 5
     base = " AND ".join(where)
-    # 분류별 글 수(분류 단추에 표시)
     counts = {r[0]: r[1] for r in db.execute(f"SELECT p.cat, COUNT(*) FROM cm_posts p WHERE {base} GROUP BY p.cat", wargs)}
     counts = {"": sum(counts.values()), NOTICE: counts.get(NOTICE, 0), **{c: counts.get(c, 0) for c in CATS},
               HOT: db.execute(f"SELECT COUNT(*) FROM cm_posts p WHERE {base} AND {HOT_SQL}", wargs).fetchone()[0]}
@@ -399,12 +371,12 @@ def list_posts(db, user, p: dict):
                       [user["id"], *wargs, *cargs, PAGE + 1, off]).fetchall()
     res = {"posts": posts_out(db, user, rows[:PAGE]), "more": len(rows) > PAGE, "counts": counts,
            "hotMin": HOT_MIN, "admin": bool(user["is_admin"]), "me": user["id"]}
-    # 전체 분류 첫 쪽에는 최근 인기글 3개를 맨 위에 따로 보여 줍니다(검색 중에는 안 함)
+    # 첫 쪽: 인기글 3개 따로
     if not cat and not q and off == 0 and p.get("scrap") is not True:
         hot = db.execute(f"SELECT {POST_COLS} FROM cm_posts p WHERE {base} AND {HOT_SQL} ORDER BY p.id DESC LIMIT 3",
                          [user["id"], *wargs]).fetchall()
         res["hot"] = posts_out(db, user, hot)
-    # 커뮤니티를 처음부터 열었으면 '여기까지 봄'으로 적고, 그 전까지 본 번호를 돌려줍니다(화면이 그보다 새 글에 점을 붙임)
+    # '여기까지 봄' 기록
     sc = p.get("scope") if isinstance(p.get("scope"), str) and SCOPE_OK.match(p.get("scope")) else ""
     if sc and off == 0 and not cat and not q:
         res["seenBefore"] = seen_get(db, user["id"], sc)
@@ -413,6 +385,7 @@ def list_posts(db, user, p: dict):
 
 
 def summary(db, user, p: dict):
+    """커뮤니티 목록 카드: 전체·그룹별 글 수와 새 글"""
     uid = user["id"]
 
     def one(ids, sc):
@@ -435,11 +408,12 @@ def summary(db, user, p: dict):
     for v in [out["all"], *out["groups"].values()]:
         v["last"] = lasts.get(v.pop("lastId"))
     out["scraps"] = db.execute("SELECT COUNT(*) FROM cm_scraps WHERE user_id = ?", (uid,)).fetchone()[0]
-    seen_set(db, uid, "visit", max_post_id(db))   # 커뮤니티 화면을 봤으니 위쪽 버튼의 새 글 점은 끔
+    seen_set(db, uid, "visit", max_post_id(db))   # 새 글 점 끔
     return out
 
 
 def comments(db, pid: int, user):
+    """댓글·답글 목록"""
     rows = db.execute("SELECT * FROM cm_comments WHERE post_id = ? ORDER BY id", (pid,)).fetchall()
     rep = {x[0] for x in db.execute("SELECT comment_id FROM cm_reports WHERE reporter = ? AND post_id = ? AND comment_id IS NOT NULL", (user["id"], pid))}
     out = []
@@ -454,7 +428,7 @@ def comments(db, pid: int, user):
 
 
 def tag_stats(db):
-    """전체 글에서 태그된 계정(글이 많은 순). 이름은 그 계정이 태그된 가장 최근 글의 태그 이름을 씁니다."""
+    """태그된 계정별 글 수"""
     rows = db.execute("SELECT tag, COUNT(*) AS n, MAX(post_id) AS last FROM cm_tags GROUP BY tag ORDER BY n DESC, last DESC LIMIT 80").fetchall()
     if not rows:
         return []
@@ -474,13 +448,13 @@ def _cat(user, v) -> str:
 
 
 def save_tags(db, pid: int, tags: list):
-    """글의 태그를 다시 적습니다(붙인 순서대로)."""
     db.execute("DELETE FROM cm_tags WHERE post_id = ?", (pid,))
     db.executemany("INSERT INTO cm_tags(post_id, tag, platform, label, pos) VALUES (?, ?, ?, ?, ?)",
                    [(pid, t["id"], t["platform"], t["label"], i) for i, t in enumerate(tags)])
 
 
 def write(db, user, p: dict):
+    """글쓰기"""
     uid = user["id"]
     cat = _cat(user, p.get("cat"))
     title, body = _text(p.get("title"), TITLE_MAX, "제목"), _text(p.get("body"), BODY_MAX, "내용")
@@ -493,12 +467,12 @@ def write(db, user, p: dict):
     save_tags(db, pid, tags)
     db.executemany("INSERT INTO cm_images(key, post_id, mime, data, pos) VALUES (?, ?, ?, ?, ?)",
                    [(k, pid, mime, data, i) for i, (k, (mime, data)) in enumerate(zip(keys, imgs))])
-    seen_set(db, uid, "visit", pid)   # 내가 쓴 글로 '새 글' 점이 켜지지 않게
+    seen_set(db, uid, "visit", pid)   # 내 글로 새 글 점이 켜지지 않게
     return one_post(db, user, pid)
 
 
 def edit(db, user, p: dict):
-    """글 수정: 쓴 사람만(관리자도 남의 글은 수정 못 함). 사진은 남길 것(기존 주소)과 새로 붙일 것(data:)을 순서대로 받습니다."""
+    """글 수정 (쓴 사람만)"""
     r = get_post(db, _id(p.get("id")), user)
     if r["author"] != user["id"]:
         raise OpError("내가 쓴 글만 수정할 수 있습니다.")
@@ -509,7 +483,7 @@ def edit(db, user, p: dict):
     src = p.get("imgs") if isinstance(p.get("imgs"), list) else []
     if len(src) > IMGS_MAX:
         raise OpError(f"이미지는 {IMGS_MAX}장까지 붙일 수 있습니다.")
-    order, new = [], []   # order: 남길 열쇠 또는 새 사진 자리(None)
+    order, new = [], []   # None = 새 사진 자리
     for s in src:
         k = s[len(IMG_PATH):] if isinstance(s, str) and s.startswith(IMG_PATH) else None
         if k is not None:
@@ -544,11 +518,12 @@ def delete_post(db, user, p: dict):
     r = get_post(db, _id(p.get("id")), user)
     if r["author"] != user["id"] and not user["is_admin"]:
         raise OpError("내가 쓴 글만 지울 수 있습니다.")
-    db.execute("DELETE FROM cm_posts WHERE id = ?", (r["id"],))   # 태그·댓글·좋아요·이미지·스크랩·신고는 ON DELETE CASCADE
+    db.execute("DELETE FROM cm_posts WHERE id = ?", (r["id"],))   # 딸린 데이터는 CASCADE
     return True
 
 
 def like(db, user, p: dict):
+    """좋아요 켜기/끄기"""
     r = get_post(db, _id(p.get("id")), user)
     if r["author"] == user["id"]:
         raise OpError("내 글에는 좋아요를 누를 수 없습니다.")
@@ -577,8 +552,7 @@ def _comment(db, cid):
 
 
 def notify_targets(post_author: str, writer: str, root_author: str = "", to_author: str = "") -> list:
-    """새 댓글의 알림 받는 사람 [(아이디, kind)]. 앞에 온 것이 우선(한 사람은 한 번만), 쓴 사람·탈퇴자 자리는 빼고.
-    post_author: 글쓴이(post) / root_author: 답글이 달린 맨 위 댓글의 작성자(reply) / to_author: 답글에 단 답글이면 답을 받은 사람(reply)"""
+    """새 댓글 알림 받을 사람 [(아이디, kind)]"""
     out, seen = [], {writer, GHOST_ID, ""}
     for uid, kind in ((post_author, "post"), (root_author, "reply"), (to_author, "reply")):
         if uid not in seen:
@@ -588,6 +562,7 @@ def notify_targets(post_author: str, writer: str, root_author: str = "", to_auth
 
 
 def add_comment(db, user, p: dict):
+    """댓글·답글 달기 + 알림"""
     post = get_post(db, _id(p.get("id")), user)
     pid = post["id"]
     body = _text(p.get("body"), CMT_MAX, "댓글")
@@ -596,8 +571,8 @@ def add_comment(db, user, p: dict):
         c = db.execute("SELECT * FROM cm_comments WHERE id = ?", (_id(p.get("parent"), "댓글"),)).fetchone()
         if not c or c["post_id"] != pid or c["deleted"]:
             raise OpError("답글을 달 댓글이 없습니다(지워졌을 수 있습니다).")
-        parent = c["parent_id"] or c["id"]   # 답글의 답글은 같은 댓글 아래에(한 단계만)
-        if c["parent_id"]:   # 답글에 단 답글: 맨 위 댓글 작성자와, 답을 받은 그 답글의 작성자(화면에는 "@아이디"로 보임) 둘 다 알림
+        parent = c["parent_id"] or c["id"]   # 답글은 한 단계만
+        if c["parent_id"]:   # 답글의 답글: 두 사람 모두 알림
             root = db.execute("SELECT author FROM cm_comments WHERE id = ?", (parent,)).fetchone()
             root_author, to_author = (root["author"] if root else ""), c["author"]
         else:
@@ -610,7 +585,7 @@ def add_comment(db, user, p: dict):
     return comments(db, pid, user)
 
 
-# 답글에 단 답글 앞의 태그("@아이디 "). 수정해도 지워지지 않게 서버가 다시 붙입니다(알림 받는 사람과 화면의 "@아이디"가 어긋나지 않게)
+# 답글의 답글 앞 "@아이디 " (수정해도 유지)
 REPLY_TAG = re.compile(r"^@[a-z0-9_.-]{3,30} ")
 
 
@@ -629,14 +604,14 @@ def edit_comment(db, user, p: dict):
 
 
 def remove_comment(db, c):
-    """댓글 지우기(사용자·관리자 공통). 답글이 달린 댓글은 내용만 지우고 자리는 남깁니다. 그 댓글의 신고도 지웁니다."""
+    """댓글 지우기 (답글이 있으면 자리만 남김)"""
     db.execute("DELETE FROM cm_reports WHERE comment_id = ?", (c["id"],))
     has_replies = db.execute("SELECT 1 FROM cm_comments WHERE parent_id = ? LIMIT 1", (c["id"],)).fetchone()
     if has_replies:
-        db.execute("UPDATE cm_comments SET deleted = 1, body = '' WHERE id = ?", (c["id"],))   # 답글은 남기고 '지운 댓글'로 표시
+        db.execute("UPDATE cm_comments SET deleted = 1, body = '' WHERE id = ?", (c["id"],))
     else:
         db.execute("DELETE FROM cm_comments WHERE id = ?", (c["id"],))
-        if c["parent_id"]:   # 지운 댓글 아래 마지막 답글이었으면 빈 자리도 정리
+        if c["parent_id"]:   # 빈 자리 정리
             db.execute("""DELETE FROM cm_comments WHERE id = ? AND deleted = 1
                           AND NOT EXISTS (SELECT 1 FROM cm_comments WHERE parent_id = ?)""", (c["parent_id"], c["parent_id"]))
 
@@ -650,8 +625,9 @@ def del_comment(db, user, p: dict):
 
 
 def report(db, user, p: dict):
+    """글·댓글 신고"""
     r = get_post(db, _id(p.get("id")), user)
-    cid = None   # 글 신고(댓글 신고면 그 댓글 번호)
+    cid = None
     if p.get("cid") is not None:
         c = _comment(db, p.get("cid"))
         if c["post_id"] != r["id"]:
@@ -675,6 +651,7 @@ def report(db, user, p: dict):
 
 # ---------- 관리자(관리 탭의 커뮤니티 칸) ----------
 def admin_info(db) -> dict:
+    """관리 탭 커뮤니티 정보"""
     n = lambda q, a=(): db.execute(q, a).fetchone()[0]  # noqa: E731
     size = 0
     for suffix in ("", "-wal"):
@@ -683,7 +660,6 @@ def admin_info(db) -> dict:
         except OSError:
             pass
     img_n, img_b = db.execute("SELECT COUNT(*), COALESCE(SUM(LENGTH(data)), 0) FROM cm_images").fetchone()
-    # 신고: 대상(글·댓글)마다 묶어서
     reps = {}
     for r in db.execute("SELECT * FROM cm_reports ORDER BY id DESC LIMIT 1000"):
         k = (r["post_id"], r["comment_id"])
@@ -750,7 +726,7 @@ def admin_del_comment(db, p: dict):
 
 
 def admin_dismiss(db, p: dict):
-    """신고 기각: 그 대상(글 또는 댓글)의 신고를 모두 지웁니다(글·댓글은 그대로). comment가 없거나 0이면 글 신고."""
+    """신고 기각"""
     pid = _id(p.get("post"))
     c = p.get("comment")
     cid = c if isinstance(c, int) and not isinstance(c, bool) and c > 0 else None
@@ -807,6 +783,7 @@ def reply(code: int, res: dict):
 
 @router.post("/api/community")
 def community(body: dict = Body(...)):
+    """POST /api/community"""
     act = body.get("action")
     if not isinstance(act, str):
         return reply(400, {"ok": False, "error": "요청 형식이 올바르지 않습니다."})
@@ -826,6 +803,7 @@ def community(body: dict = Body(...)):
 
 @router.get("/api/community/img/{key}")
 def image(key: str):
+    """첨부 이미지"""
     if not KEY_OK.match(key):
         return Response(status_code=404)
     with get_db() as db:

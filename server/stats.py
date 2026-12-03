@@ -1,20 +1,4 @@
-"""관리 탭 '대시보드'의 통계(관리자 전용, admin.py의 action "dashboard").
-
-기록 두 가지(DB 버전 12):
-  user_days   사용자가 그날 로그인 상태로 서버를 한 번이라도 불렀는지(하루 한 줄). auth.user_by_session이 touch()를 부릅니다.
-  item_views  사용자가 글 보기 창으로 연 글(한 사람은 한 글을 한 번만 셈). 화면이 /api/sync의 "view"로 알립니다.
-              본 글 기록(seen)과 따로 둡니다: '모두 읽음'은 조회가 아니고, 본 글 기록을 지워도 조회 수는 남아야 하기 때문입니다.
-              글이 정리되면(prune_items) 그 글의 조회도 같이 지워집니다.
-
-dashboard()가 돌려주는 값
-  totals    사용자 수 · 오늘/7일 활성 사용자 · 추적 중인 SNS 계정 수 · 저장된 글 · 조회 수 · 처리할 신고
-  daily     최근 30일 날짜별 활성 사용자 · 가입 · 조회
-  follows   많이 추적되는 계정 10개(추적하는 사용자 수 ÷ 전체 사용자 = 팔로우 비율) + 매체별 추적 계정 수
-  views     많이 조회된 글 10개
-  collector 매체별 페이지 수집 상태(정상 · 오류 · 오래됨) + 최근 오류 5곳.
-            지금 수집 대상인 페이지만 셉니다(누군가 숨기지 않았고 그 매체 수집을 켠 계정. 'SNS 계정 상태'의 '수집 안 함'은 뺌)
-공지 계정(모든 사용자에게 자동으로 들어감)은 추적 계정 통계에서 뺍니다.
-"""
+"""관리 탭 대시보드 통계 (활동한 날 user_days, 글 조회 item_views)"""
 import json
 import threading
 import time
@@ -26,18 +10,19 @@ from notice import NOTICE_IDS
 DAYS = 30
 PLATS = ("youtube", "x", "instagram")
 
-# 오늘 이미 적은 사용자(서버 메모리). 날마다 첫 요청에서만 DB에 씁니다.
+# 오늘 이미 기록한 사용자 (메모리)
 _touched: set = set()
 _touched_day = ""
 _lock = threading.Lock()
 
 
 def today() -> str:
-    return time.strftime("%Y-%m-%d")   # 서버 PC 시간대(일별 집계도 같은 기준)
+    """오늘 날짜 (서버 PC 시간대)"""
+    return time.strftime("%Y-%m-%d")
 
 
 def touch(db, uid: str):
-    """로그인한 사용자의 오늘 활동을 한 번 적습니다(같은 날 두 번째부터는 아무것도 하지 않음)."""
+    """오늘 활동 기록 (하루 한 번만)"""
     global _touched_day
     d = today()
     with _lock:
@@ -51,12 +36,13 @@ def touch(db, uid: str):
 
 
 def add_view(db, uid: str, item_id: str) -> bool:
-    """글 조회 하나(있는 글만). 이미 연 글이면 그대로."""
+    """글 조회 기록 (한 사람당 한 번)"""
     return db.execute("""INSERT OR IGNORE INTO item_views(item_id, user_id, at)
                          SELECT id, ?, ? FROM items WHERE id = ?""", (uid, int(time.time() * 1000), item_id)).rowcount > 0
 
 
 def _plat_of_url(url: str) -> str:
+    """페이지 주소 → 매체"""
     if "youtube.com" in url:
         return "youtube"
     if "instagram.com" in url:
@@ -67,6 +53,7 @@ def _plat_of_url(url: str) -> str:
 
 
 def dashboard(db, stale_ms: int, last_auto: int) -> dict:
+    """대시보드 데이터 전체"""
     n = lambda q, *a: db.execute(q, a).fetchone()[0]  # noqa: E731
     now = int(time.time() * 1000)
     t = date.today()
@@ -74,7 +61,7 @@ def dashboard(db, stale_ms: int, last_auto: int) -> dict:
     first = days[0]
     users = n("SELECT COUNT(*) FROM users WHERE id != ?", GHOST_ID)
 
-    # 날짜별: 활성 · 가입 · 조회(시각은 밀리초라 서버 시간대로 날짜를 냅니다)
+    # 날짜별 활성 · 가입 · 조회
     active = dict(db.execute("SELECT day, COUNT(*) FROM user_days WHERE day >= ? GROUP BY day", (first,)).fetchall())
     signups = dict(db.execute("""SELECT date(created_at / 1000, 'unixepoch', 'localtime') AS d, COUNT(*) FROM users
                                  WHERE id != ? AND d >= ? GROUP BY d""", (GHOST_ID, first)).fetchall())
@@ -82,7 +69,7 @@ def dashboard(db, stale_ms: int, last_auto: int) -> dict:
                                WHERE d >= ? GROUP BY d""", (first,)).fetchall())
     daily = [{"day": d, "active": active.get(d, 0), "signups": signups.get(d, 0), "views": views.get(d, 0)} for d in days]
 
-    # 추적 계정: 계정마다 추적하는 사용자 수(한 사용자 안에서 같은 계정은 한 번)
+    # 많이 추적되는 계정
     from collector.runner import page_urls
     trackers, info, live_urls = {}, {}, set()
     for raw, raw_set in db.execute("SELECT s.tracked, s.settings FROM user_state s JOIN users u ON u.id = s.user_id WHERE u.id != ?", (GHOST_ID,)):
@@ -116,7 +103,7 @@ def dashboard(db, stale_ms: int, last_auto: int) -> dict:
         """SELECT i.id, i.source, i.url, i.title, i.author, i.published_at AS published, COUNT(*) AS views, MAX(v.at) AS last
            FROM item_views v JOIN items i ON i.id = v.item_id GROUP BY v.item_id ORDER BY views DESC, last DESC LIMIT 10""")]
 
-    # 수집기: 페이지마다 마지막 결과(page_log)를 매체별로
+    # 수집 상태 (page_log)
     coll = {p: {"pages": 0, "ok": 0, "error": 0, "stale": 0} for p in PLATS}
     errors = []
     for r in db.execute("SELECT url, at, error, ok_at FROM page_log"):
@@ -132,7 +119,7 @@ def dashboard(db, stale_ms: int, last_auto: int) -> dict:
             c["stale"] += 1
         else:
             c["ok"] += 1
-    for p, c in coll.items():   # 아직 한 번도 모으지 않은 페이지
+    for p, c in coll.items():   # 아직 한 번도 안 모은 페이지
         c["never"] = sum(1 for u in live_urls if _plat_of_url(u) == p) - c["pages"]
         c["pages"] += c["never"]
     errors.sort(key=lambda e: -e["at"])
