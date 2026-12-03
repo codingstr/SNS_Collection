@@ -17,6 +17,10 @@ function setSess(s) {
   try { if (sess) localStorage.setItem("snsSess", sess); else localStorage.removeItem("snsSess"); } catch (e) {}
   document.documentElement.classList.toggle("has-sess", !!sess);
 }
+// 다른 탭이 저장한 세션이 따로 있는지 (있으면 이 탭의 만료된 세션을 지울 때 그것까지 지우지 않게)
+function otherTabSess(used) {
+  try { const s = localStorage.getItem("snsSess") || ""; return !!s && s !== used; } catch (e) { return false; }
+}
 // 로그인 후: 화면 전환 + 서버 연결
 // 다른 아이디면 그 아이디 저장값으로 다시 열기
 async function afterLogin(uid, info) {
@@ -24,6 +28,13 @@ async function afterLogin(uid, info) {
     let saved = false;
     try { localStorage.setItem("snsUid", uid); saved = localStorage.getItem("snsUid") === uid; } catch (e) {}
     if (saved) { location.reload(); return; }
+  }
+  // 같은 아이디로 다시 가입한 계정이면(가입 시각이 다름) 이 기기에 남은 예전 계정 저장값 버림
+  const born = String((info && info.createdAt) || ""), had = lsGet("snsBorn", "");
+  if (born && had !== born) {
+    if (had) try { PER_USER_KEYS.forEach((k) => localStorage.removeItem(ukey(k))); } catch (e) {}
+    lsSet("snsBorn", born);
+    if (had && lsGet("snsBorn", "") === born) { location.reload(); return; }
   }
   $("acctForm").hidden = true; $("acctUser").hidden = false; $("acctWho").textContent = uid + " 로그인됨";
   $("connAcct").hidden = false; setAvatarWho(uid); $("connOut").textContent = "로그아웃";
@@ -144,7 +155,8 @@ async function initAccount() {
         toast("지금은 서버에 연결할 수 없습니다. 서버가 다시 켜지면 자동으로 이어집니다.", "error");
         serverDown = true; renderList();
         connect(false);
-      } else { setSess(""); if (e && e.message) acctSay("로그인이 만료되었습니다. 다시 로그인해 주세요.", true); }
+      } else if (otherTabSess(used)) location.reload();   // 다른 탭의 새 세션으로
+      else { setSess(""); if (e && e.message) acctSay("로그인이 만료되었습니다. 다시 로그인해 주세요.", true); }
     }
   }
 }

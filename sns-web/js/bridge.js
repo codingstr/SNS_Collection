@@ -22,8 +22,11 @@ function sessionLost(used) {
   er.authLost = true;
   if (used && used === sess) {
     clearTimeout(polling); pollGen++;
-    try { sessionStorage.setItem("snsAuthMsg", "로그인이 만료되었습니다. 다시 로그인해 주세요."); } catch (e) {}
-    setSess("");
+    // 다른 탭이 새 세션을 저장했으면(비밀번호 변경·다시 로그인) 지우지 않고 그 세션으로 다시 열기
+    if (!otherTabSess(used)) {
+      try { sessionStorage.setItem("snsAuthMsg", "로그인이 만료되었습니다. 다시 로그인해 주세요."); } catch (e) {}
+      setSess("");
+    }
     location.reload();
   }
   return er;

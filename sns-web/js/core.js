@@ -72,7 +72,7 @@ async function copyText(s) {
 
 const LABELS = { people: "사람별", youtube: "유튜브", x: "X", instagram: "인스타" };
 /* 오른쪽 카드 아래 정보 (버전·팀) */
-const WEB_VERSION = "v521";
+const WEB_VERSION = "v523";
 // 예전 index.html로 불렸으면 한 번만 새로고침
 (() => {
   const s = document.currentScript;
@@ -87,7 +87,7 @@ const TEAM_GITHUB = "https://github.com/WM-WebMonsters";
 const SRC_LABELS = { "youtube-video": "유튜브 영상", "youtube-post": "유튜브 게시물", x: "X", instagram: "인스타" };
 
 /* 사용자별 저장값은 아이디별 키로 (기기 설정은 공통) */
-const PER_USER_KEYS = ["snsSeen", "snsSeenReset", "snsPics", "snsPicAt", "snsFavs", "snsGidKeys"];
+const PER_USER_KEYS = ["snsSeen", "snsSeenReset", "snsPics", "snsPicAt", "snsFavs", "snsGidKeys", "snsBorn"];
 let UID0 = "";
 try { UID0 = localStorage.getItem("snsUid") || ""; } catch (e) {}
 // 없앤 기능의 값 정리

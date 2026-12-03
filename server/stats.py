@@ -1,4 +1,4 @@
-"""관리 탭 대시보드 통계 (활동한 날 user_days, 글 조회 item_views)"""
+"""관리 탭 대시보드 통계 (활동한 날 user_days, 글 조회 item_views, 탈퇴한 사용자 가입일 gone_users)"""
 import json
 import threading
 import time
@@ -35,6 +35,12 @@ def touch(db, uid: str):
     db.execute("INSERT OR IGNORE INTO user_days(day, user_id) VALUES (?, ?)", (d, uid))
 
 
+def forget(uid: str):
+    """탈퇴한 아이디를 오늘 기록에서 뺌 (같은 날 다시 가입하면 새로 기록)"""
+    with _lock:
+        _touched.discard(uid)
+
+
 def add_view(db, uid: str, item_id: str) -> bool:
     """글 조회 기록 (한 사람당 한 번)"""
     return db.execute("""INSERT OR IGNORE INTO item_views(item_id, user_id, at)
@@ -63,8 +69,11 @@ def dashboard(db, stale_ms: int, last_auto: int) -> dict:
 
     # 날짜별 활성 · 가입 · 조회
     active = dict(db.execute("SELECT day, COUNT(*) FROM user_days WHERE day >= ? GROUP BY day", (first,)).fetchall())
-    signups = dict(db.execute("""SELECT date(created_at / 1000, 'unixepoch', 'localtime') AS d, COUNT(*) FROM users
-                                 WHERE id != ? AND d >= ? GROUP BY d""", (GHOST_ID, first)).fetchall())
+    # 가입: 지금 사용자 + 탈퇴한 사용자(gone_users)의 가입일
+    signups = dict(db.execute("""SELECT d, COUNT(*) FROM (
+                                     SELECT date(created_at / 1000, 'unixepoch', 'localtime') AS d FROM users WHERE id != ?
+                                     UNION ALL SELECT date(created_at / 1000, 'unixepoch', 'localtime') FROM gone_users)
+                                 WHERE d >= ? GROUP BY d""", (GHOST_ID, first)).fetchall())
     views = dict(db.execute("""SELECT date(at / 1000, 'unixepoch', 'localtime') AS d, COUNT(*) FROM item_views
                                WHERE d >= ? GROUP BY d""", (first,)).fetchall())
     daily = [{"day": d, "active": active.get(d, 0), "signups": signups.get(d, 0), "views": views.get(d, 0)} for d in days]

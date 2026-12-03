@@ -62,7 +62,8 @@ def new_session(db, uid: str, sv: int) -> str:
 
 def who(user) -> dict:
     """응답에 붙이는 사용자 정보"""
-    return {"id": user["id"], "admin": bool(user["is_admin"]), "mustChange": bool(user["must_change"])}
+    # createdAt: 같은 아이디로 다시 가입한 계정인지 화면이 알아보는 데 씀(그 기기에 남은 예전 저장값 버림)
+    return {"id": user["id"], "admin": bool(user["is_admin"]), "mustChange": bool(user["must_change"]), "createdAt": user["created_at"]}
 
 
 def user_by_session(db, sess):
@@ -122,14 +123,16 @@ def handle(db, act: str, body: dict, ip: str):
             if rl_blocked(db, "signup:" + ip, RL_SIGNUP):
                 return fail(429, "이 네트워크에서 가입이 너무 많았습니다. 1시간 뒤에 다시 하세요.")
             rl_bump(db, "signup:" + ip, RL_SIGNUP)
-            salt = secrets.token_hex(16)
+            salt, now = secrets.token_hex(16), now_ms()
             try:
                 db.execute(
                     "INSERT INTO users(id, salt, hash, sv, created_at) VALUES (?, ?, ?, 0, ?)",
-                    (uid, salt, hash_pw(pw, salt), now_ms()),
+                    (uid, salt, hash_pw(pw, salt), now),
                 )
             except sqlite3.IntegrityError:
                 return fail(409, "이미 사용 중인 아이디입니다.")
+            # 본 글 기록 시작 시각 = 가입 시각: 탈퇴한 같은 아이디의 기록이 남은 기기가 옛 기록을 올리지 않고 버림
+            db.execute("INSERT OR REPLACE INTO user_state(user_id, seen_reset) VALUES (?, ?)", (uid, now))
             return 200, {"ok": True, "id": uid}   # 가입만, 로그인은 따로
 
         if rl_blocked(db, f"login:{ip}:{uid}", RL_LOGIN_ID) or rl_blocked(db, "loginip:" + ip, RL_LOGIN_IP):
@@ -172,6 +175,8 @@ def handle(db, act: str, body: dict, ip: str):
         if user["is_admin"] and not db.execute("SELECT 1 FROM users WHERE is_admin = 1 AND id != ?", (user["id"],)).fetchone():
             return fail(400, "마지막 관리자 계정은 지울 수 없습니다. (서버 PC의 admin_setup으로 다른 관리자를 먼저 정하세요)")
         delete_user(db, user["id"])
+        from collector import collector
+        collector.cancel(user["id"])   # 수집 중이었으면 멈춤 (관리자 삭제와 같게)
         return 200, {"ok": True}
 
     if act == "logout":

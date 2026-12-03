@@ -1,5 +1,6 @@
 """SQLite DB (server/data/app.db). 시각은 모두 밀리초"""
 import json
+import secrets
 import sqlite3
 import time
 from contextlib import contextmanager
@@ -200,25 +201,36 @@ REPORTS_INDEXES = (
     "CREATE INDEX IF NOT EXISTS cm_reports_comment ON cm_reports(comment_id)",
 )
 SCHEMA += REPORTS_TABLE.format(name="cm_reports") + ";\n"
-# 대시보드 기록 (stats.py)
-SCHEMA += """
--- 사용자별 활동한 날: 그날 로그인 상태로 서버를 한 번이라도 부름(하루 한 줄). 일별 활성 사용자
-CREATE TABLE IF NOT EXISTS user_days (
+# 대시보드 기록 (stats.py). 탈퇴해도 지난 통계가 바뀌지 않게 user_id는 users를 참조하지 않음:
+# 탈퇴하면 delete_user가 아이디를 알 수 없는 ID(GONE_PREFIX…)로 바꿔 남김 (버전 14)
+USER_DAYS_TABLE = """CREATE TABLE IF NOT EXISTS {name} (
   day         TEXT NOT NULL,               -- 날짜 'YYYY-MM-DD'(서버 PC 시간대)
-  user_id     TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  user_id     TEXT NOT NULL,               -- 아이디 (탈퇴했으면 ~gone:…)
   PRIMARY KEY (day, user_id)
-) WITHOUT ROWID;
-CREATE INDEX IF NOT EXISTS user_days_user ON user_days(user_id);
--- 글 조회: 사용자가 글 보기 창으로 연 글. 한 사람은 한 글을 한 번만 셈. 본 글 기록(seen)과 따로 둠('모두 읽음'은 조회가 아님)
-CREATE TABLE IF NOT EXISTS item_views (
+) WITHOUT ROWID"""
+ITEM_VIEWS_TABLE = """CREATE TABLE IF NOT EXISTS {name} (
   item_id     TEXT NOT NULL REFERENCES items(id) ON DELETE CASCADE,
-  user_id     TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  user_id     TEXT NOT NULL,               -- 아이디 (탈퇴했으면 ~gone:…)
   at          INTEGER NOT NULL,            -- 처음 연 시각(밀리초)
   PRIMARY KEY (item_id, user_id)
-) WITHOUT ROWID;
-CREATE INDEX IF NOT EXISTS item_views_user ON item_views(user_id);
+) WITHOUT ROWID"""
+STATS_INDEXES = (
+    "CREATE INDEX IF NOT EXISTS user_days_user ON user_days(user_id)",
+    "CREATE INDEX IF NOT EXISTS item_views_user ON item_views(user_id)",
+)
+SCHEMA += """
+-- 사용자별 활동한 날: 그날 로그인 상태로 서버를 한 번이라도 부름(하루 한 줄). 일별 활성 사용자
+""" + USER_DAYS_TABLE.format(name="user_days") + """;
+-- 글 조회: 사용자가 글 보기 창으로 연 글. 한 사람은 한 글을 한 번만 셈. 본 글 기록(seen)과 따로 둠('모두 읽음'은 조회가 아님)
+""" + ITEM_VIEWS_TABLE.format(name="item_views") + """;
+-- 탈퇴한 사용자의 가입일 (대시보드 '가입' 막대용). 원래 아이디는 남기지 않음
+CREATE TABLE IF NOT EXISTS gone_users (
+  id          TEXT PRIMARY KEY,            -- ~gone:임의 문자열 (user_days·item_views의 user_id와 같음)
+  created_at  INTEGER NOT NULL,            -- 가입 시각(밀리초)
+  gone_at     INTEGER NOT NULL             -- 탈퇴 시각(밀리초)
+);
 """
-SCHEMA_VERSION = 13   # PRAGMA user_version
+SCHEMA_VERSION = 14   # PRAGMA user_version
 
 
 @contextmanager
@@ -255,10 +267,19 @@ def reset_seen(db, uid: str, keep_notice: bool = False):
 
 # 탈퇴한 사용자의 '지운 댓글' 자리용 예약 계정 (로그인 불가)
 GHOST_ID = "~deleted"
+# 탈퇴한 사용자의 대시보드 기록에 붙이는 ID 앞부분 (아이디 규칙에 맞지 않아 가입·로그인 불가)
+GONE_PREFIX = "~gone:"
 
 
 def delete_user(db, uid: str):
-    """사용자 삭제. 남의 답글이 달린 댓글은 GHOST_ID 자리로 남김"""
+    """사용자 삭제. 남의 답글이 달린 댓글은 GHOST_ID 자리로, 대시보드 기록은 이름 없는 ID로 남김"""
+    row = db.execute("SELECT created_at FROM users WHERE id = ?", (uid,)).fetchone()
+    if row:
+        # 활동한 날·글 조회·가입일은 아이디를 알 수 없는 ID로 바꿔 둠 → 지난 통계가 바뀌지 않음
+        gone = GONE_PREFIX + secrets.token_hex(6)
+        db.execute("INSERT INTO gone_users(id, created_at, gone_at) VALUES (?, ?, ?)", (gone, row["created_at"], int(time.time() * 1000)))
+        db.execute("UPDATE user_days SET user_id = ? WHERE user_id = ?", (gone, uid))
+        db.execute("UPDATE item_views SET user_id = ? WHERE user_id = ?", (gone, uid))
     keep = [r[0] for r in db.execute(
         """SELECT c.id FROM cm_comments c JOIN cm_posts p ON p.id = c.post_id
            WHERE c.author = ? AND c.parent_id IS NULL AND p.author != ?
@@ -270,6 +291,8 @@ def delete_user(db, uid: str):
         db.execute(f"UPDATE cm_comments SET author = ?, deleted = 1, body = '', edited_at = 0 WHERE id IN ({marks})", (GHOST_ID, *keep))
     db.execute("DELETE FROM users WHERE id = ?", (uid,))
     cm_cleanup(db)
+    import stats   # 순환 import 방지
+    stats.forget(uid)   # 같은 날 같은 아이디로 다시 가입해도 활동으로 셈
 
 
 def cm_cleanup(db):
@@ -347,6 +370,17 @@ def migrate_v12(db):
     db.execute("""INSERT OR IGNORE INTO item_views(item_id, user_id, at)
                   SELECT s.item_id, s.user_id, s.at FROM seen s JOIN items i ON i.id = s.item_id
                   WHERE (SELECT COUNT(*) FROM seen b WHERE b.user_id = s.user_id AND b.at = s.at) <= 3""")
+
+
+def migrate_v14(db):
+    """DB 버전 14: user_days·item_views의 users 참조(탈퇴 시 함께 삭제)를 없앰"""
+    for name, ddl, cols in (("user_days", USER_DAYS_TABLE, "day, user_id"), ("item_views", ITEM_VIEWS_TABLE, "item_id, user_id, at")):
+        if "REFERENCES users" not in (db.execute("SELECT sql FROM sqlite_master WHERE name = ?", (name,)).fetchone() or [""])[0]:
+            continue
+        db.execute(ddl.format(name=name + "_v14"))
+        db.execute(f"INSERT INTO {name}_v14({cols}) SELECT {cols} FROM {name}")
+        db.execute(f"DROP TABLE {name}")
+        db.execute(f"ALTER TABLE {name}_v14 RENAME TO {name}")
 
 
 def init_db():
@@ -489,7 +523,9 @@ def init_db():
                 tracked, groups = normalize(lst, grp if isinstance(grp, list) and grp else None)
                 db.execute("UPDATE user_state SET tracked = ?, groups = ? WHERE user_id = ?",
                            (json.dumps(tracked, ensure_ascii=False), json.dumps(groups, ensure_ascii=False), uid))
-        for sql in REPORTS_INDEXES:
+        if ver < 14:
+            migrate_v14(db)
+        for sql in REPORTS_INDEXES + STATS_INDEXES:
             db.execute(sql)
         if ver < SCHEMA_VERSION:
             db.execute(f"PRAGMA user_version = {SCHEMA_VERSION}")

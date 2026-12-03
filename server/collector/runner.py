@@ -519,15 +519,26 @@ def log_page(url: str, mode: str, res, err: str = ""):
 
 
 def prune_items():
-    """정기 정리 (추적 안 하는 계정 글, 글 수 한도, 오래된 기록)"""
+    """정기 정리 (추적 안 하는 계정 글·프로필 사진, 글 수 한도, 오래된 기록)"""
     with get_db() as db:
-        # 아무도 추적 안 하는 계정의 글: 10일 뒤 삭제
-        ids = set()
+        db.execute("BEGIN IMMEDIATE")   # 읽은 추적 목록과 지우는 사이에 계정 추가가 끼지 않게
+        ids, pics = set(), set(i.lower() for i in NOTICE_IDS)   # pics: 남길 프로필 사진 ID (api_call.keep_avatars와 같은 키)
         for (raw,) in db.execute("SELECT tracked FROM user_state"):
             try:
-                ids |= {t["id"] for t in json.loads(raw) if isinstance(t, dict) and isinstance(t.get("id"), str)}
+                for t in json.loads(raw):
+                    if isinstance(t, dict) and isinstance(t.get("id"), str):
+                        ids.add(t["id"])
+                        pics.add(t["id"].lower())
+                        if isinstance(t.get("channelId"), str):
+                            pics.add("youtube:" + t["channelId"].lower())
             except (ValueError, TypeError):
                 pass
+        # 아무도 추적 안 하는 계정의 프로필 사진
+        gone = [r[0] for r in db.execute("SELECT id FROM avatars") if r[0].lower() not in pics]
+        if gone:
+            db.executemany("DELETE FROM avatars WHERE id = ?", [(x,) for x in gone])
+            log.info("아무도 추적하지 않는 계정의 프로필 사진 %d개를 지웠습니다.", len(gone))
+        # 아무도 추적 안 하는 계정의 글: 10일 뒤 삭제
         db.execute("CREATE TEMP TABLE IF NOT EXISTS keep_via(id TEXT PRIMARY KEY)")
         db.execute("DELETE FROM keep_via")
         db.executemany("INSERT OR IGNORE INTO keep_via(id) VALUES (?)", [(i,) for i in ids])
@@ -591,9 +602,12 @@ def read_user(uid: str) -> dict:
 
 
 def set_status(uid: str, **patch):
+    # 수집 도중 탈퇴한 사용자면 건너뜀 (없는 아이디로 행을 만들면 FK 오류로 같은 묶음 수집이 끊김)
     with get_db() as db:
-        db.execute("INSERT OR IGNORE INTO user_state(user_id) VALUES (?)", (uid,))
+        db.execute("INSERT OR IGNORE INTO user_state(user_id) SELECT id FROM users WHERE id = ?", (uid,))
         row = db.execute("SELECT status FROM user_state WHERE user_id = ?", (uid,)).fetchone()
+        if not row:
+            return
         st = json.loads(row["status"])
         st.update(patch)
         db.execute("UPDATE user_state SET status = ? WHERE user_id = ?", (json.dumps(st, ensure_ascii=False), uid))
