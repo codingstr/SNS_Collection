@@ -230,7 +230,7 @@ async function cmLoad(more) {
     cmMe = res.me; cmAdmin = res.admin; cmHotMin = res.hotMin; cmCounts = res.counts; cmMore = res.more;
     if (typeof res.seenBefore === "number") cmSeenBefore = res.seenBefore;
     if (more) { const have = new Set(cmPosts.map((p) => p.id)); cmPosts = cmPosts.concat(res.posts.filter((p) => !have.has(p.id))); }
-    else { cmPosts = res.posts; cmHot = res.hot || []; }
+    else { cmPosts = res.posts; cmHot = res.hot || []; cmHotChg.clear(); }
     cmRender();
     if (cmOpenId && !cmCmts[cmOpenId]) cmLoadCmts(cmOpenId);
   } catch (e) { if (gen === cmGen) { cmRender(); showErr(e); } }
@@ -309,6 +309,7 @@ function cmDropOpen() {
 function cmCloseOpen() {
   cmOpenId = 0; cmOpenPushed = false; cmReply = null; cmEditCmt = 0;
   cmSyncHash(false);
+  if (cmHotApply()) { cmRefreshBadges(); return; }   // '인기글' 분류는 목록을 다시 불러옴
   cmRender();
   requestAnimationFrame(() => { $("cmList").scrollTop = cmListScroll; });
   cmRefreshBadges();
@@ -621,6 +622,33 @@ function cmPostEl(p, asHot) {
 }
 // 글 정보를 바꾼 뒤(좋아요·스크랩·수정): 목록·인기글에 있는 같은 글을 모두 맞춥니다.
 function cmPatch(id, ch) { [...cmPosts, ...cmHot].filter((x) => x.id === id).forEach((x) => Object.assign(x, ch)); }
+// 글 화면에서 좋아요로 인기글이 되었거나 빠진 글(글 번호 → 글). 글 목록으로 돌아갈 때 위쪽 인기글·'인기글' 분류 수에 반영합니다(cmHotApply).
+const cmHotChg = new Map();
+// 글 목록으로 돌아올 때: 바뀐 글을 바로 넣고/빼서 다시 그린 뒤, 서버에서 인기글을 다시 받아 맞춥니다
+// (빠진 자리를 채울 다음 인기글은 서버만 알기 때문). '인기글' 분류를 보고 있었으면 목록 자체가 바뀌므로 다시 불러옵니다.
+function cmHotApply() {
+  if (!cmHotChg.size) return false;
+  const chg = [...cmHotChg.values()], v = cmView;
+  cmHotChg.clear();
+  if (v.t === "list" || v.t === "post") return false;
+  if (cmCat === CM_HOT) { cmLoad(); return true; }
+  chg.forEach((p) => {
+    if (typeof cmCounts[CM_HOT] === "number") cmCounts[CM_HOT] = Math.max(0, cmCounts[CM_HOT] + (p.hot ? 1 : -1));
+    cmHot = cmHot.filter((x) => x.id !== p.id);
+    if (p.hot) cmHot.push(cmPosts.find((x) => x.id === p.id) || p);
+  });
+  cmHot = cmHot.sort((a, b) => b.id - a.id).slice(0, 3);
+  if (cmCat || cmQ || v.sc) return false;   // 위쪽 인기글을 안 보이는 화면: 수만 맞춤
+  const gen = cmGen, ids = v.t === "grp" ? v.ids : cmTagF ? [cmTagF.id] : [];
+  cmCall("list", { ids, cat: "", q: "", offset: 0, scrap: false, mine: v.t === "all" && cmMine, scope: "" })
+    .then((res) => {
+      if (gen !== cmGen || cmOpenId || cmCat || cmQ) return;   // 그사이 다른 화면·글로 옮겼으면 그대로
+      cmHot = (res.hot || []).map((h) => cmPosts.find((x) => x.id === h.id) || h);
+      if (res.counts) cmCounts[CM_HOT] = res.counts[CM_HOT];
+      cmRender();
+    }).catch(() => {});
+  return false;
+}
 
 function cmOpenEl(p) {
   // 본문 맨 위 줄: 왼쪽에 분류·제목, 오른쪽에 사진·링크 · 쓴 사람 · 시간 · 수정됨 · 댓글 수
@@ -645,7 +673,7 @@ function cmOpenEl(p) {
   if (p.mine) { like.disabled = true; like.title = "내 글에는 좋아요를 누를 수 없습니다"; }
   like.addEventListener("click", async () => {
     like.disabled = true;
-    try { const r = await cmCall("like", { id: p.id, on: !p.liked }); Object.assign(p, r); cmPatch(p.id, r); toast(r.liked ? "좋아요를 눌렀습니다." : "좋아요를 취소했습니다."); cmRender(); }
+    try { const r = await cmCall("like", { id: p.id, on: !p.liked }); const was = !!p.hot; Object.assign(p, r); cmPatch(p.id, r); if (was !== !!r.hot) cmHotChg.set(p.id, p); toast(r.liked ? "좋아요를 눌렀습니다." : "좋아요를 취소했습니다."); cmRender(); }
     catch (e) { like.disabled = false; showErr(e); }
   });
   const scr = el("button", { type: "button", class: "cm-act cm-scract" + (p.scrapped ? " on" : ""), "aria-pressed": String(p.scrapped), title: p.scrapped ? "스크랩에서 빼기" : "나중에 볼 글로 모아 두기(커뮤니티 목록 위쪽의 ‘스크랩’)" });
@@ -1173,9 +1201,11 @@ function cmOpenWrite(opts = {}) {
       if (g !== findGen || !cmW) return;
       found.textContent = "";
       if (!list.length) found.appendChild(el("p", { class: "cm-empty sm", text: "찾는 글이 없습니다(이미 모은 글에서만 찾습니다)." }));
+      // 썸네일을 못 불러오면(지워진 사진 등) 빈 칸을 남기지 않고 뺍니다
+      const cmFoundImg = (src) => { const im = el("img", { src, alt: "", loading: "lazy", referrerpolicy: "no-referrer" }); im.onerror = () => im.remove(); return im; };
       list.forEach((it) => {
         const b = el("button", { type: "button", class: "cm-fitem" }, [
-          ...(it.thumb && thumbOk(it.thumb) ? [el("img", { src: it.thumb, alt: "", loading: "lazy", referrerpolicy: "no-referrer" })] : [el("span", { class: "cm-fnoimg" })]),
+          ...(it.thumb && thumbOk(it.thumb) ? [cmFoundImg(it.thumb)] : []),   // 썸네일 없는 글은 왼쪽 칸 없이
           el("span", { class: "cm-iinfo" }, [el("b", { text: it.title || it.url }), el("span", { class: "cm-imeta" }, [pIcon(cmSrcPlat(it.source) || "youtube"), el("span", { text: it.author || "" })])]),
         ]);
         b.addEventListener("click", () => {

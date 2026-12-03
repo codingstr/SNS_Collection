@@ -405,6 +405,28 @@ function soloCard() {
 }
 
 // 아래 '전체 계정': 그룹과 관계없이 모든 계정(공지 계정은 빼고: 공지 그룹 카드에서만). 계정이 많으면 이 칸만 스크롤
+// '전체 계정' 머리줄의 찾기 칸: 아래 계정 칩을 이름·@아이디·매체·든 그룹 이름으로 거릅니다(접혀 있어도 보이고, 입력하면 펼침).
+// 다시 그려도 같은 입력 칸을 다시 붙여 쓰므로 입력한 글자가 남습니다. 입력 중에는 칩 칸만 새로 그려 커서가 빠지지 않게 합니다.
+let mgAllQ = "", mgAllFind = null, mgAllBox = null;
+const mgNorm = (s) => String(s || "").toLowerCase().replace(/[\s@]/g, "");
+const mgAllHit = (t, q) => !q || [accName(t), t.handle, t.channelId, PLATFORM[t.platform], ...groupsOf(t)].some((v) => mgNorm(v).includes(q));
+function mgAllChips(accs) {
+  const q = mgNorm(mgAllQ), hit = accs.filter((t) => mgAllHit(t, q));
+  return hit.length ? hit.map((t) => accChip(t, ALL_SCOPE)) : [el("p", { class: "mg-allnone", text: "‘" + mgAllQ.trim() + "’에 맞는 계정이 없습니다." })];
+}
+function mgAllFindEl() {
+  if (mgAllFind) return mgAllFind;
+  const inp = el("input", { type: "search", class: "mg-allfind", placeholder: "계정 찾기", "aria-label": "전체 계정에서 계정 찾기", autocomplete: "off" });
+  inp.addEventListener("input", () => {
+    mgAllQ = inp.value;
+    const accs = userAccs().sort(byPlatName);
+    if (mgAllQ.trim() && !mgAllOpen) { mgAllOpen = true; renderTracked(); inp.focus(); return; }   // 접혀 있으면 펼침(이때 한 번만 전체를 다시 그림)
+    if (mgAllBox) { mgAllBox.textContent = ""; mgAllChips(accs).forEach((x) => mgAllBox.appendChild(x)); }
+  });
+  inp.addEventListener("keydown", (e) => { if (e.key === "Escape" && inp.value) { e.stopPropagation(); inp.value = ""; inp.dispatchEvent(new Event("input")); } });
+  mgAllFind = inp;
+  return inp;
+}
 function allCard() {
   const accs = userAccs().sort(byPlatName);
   const ids = accs.map((t) => t.id);
@@ -415,15 +437,20 @@ function allCard() {
   ]);
   sel.dataset.k = "g:*all";
   sel.addEventListener("click", () => toggleIds(ids));
-  const fold = el("button", { type: "button", class: "mg-gsel mg-allfold", "aria-expanded": String(mgAllOpen), "aria-label": "전체 계정 " + (mgAllOpen ? "접기" : "펼치기") }, [
+  // 머리줄: [동그라미] [이름·설명 | 찾기 칸 | 빈 곳·접기 표시]. 찾기 칸 양옆은 둘 다 펼치기/접기 버튼(같이 밝아짐, bento.css)
+  const label = "전체 계정 " + (mgAllOpen ? "접기" : "펼치기");
+  const fold = el("button", { type: "button", class: "mg-gsel mg-allfold", "aria-expanded": String(mgAllOpen), "aria-label": label }, [
     el("span", { class: "mg-gtext" }, [el("span", { class: "mg-gname", text: "전체 계정" }), el("span", { class: "mg-gmeta", text: "계정 " + accs.length + (nSel ? " · " + nSel + "개 선택" : "") + " · 여기서 숨기면 든 모든 그룹에서 숨김" })]),
-    el("span", { class: "mg-foldic", "aria-hidden": "true" }),
   ]);
-  fold.lastChild.innerHTML = ICONS.fold;
+  const foldEnd = el("button", { type: "button", class: "mg-gsel mg-allfold mg-allend", "aria-expanded": String(mgAllOpen), "aria-label": label, tabindex: "-1" }, [el("span", { class: "mg-foldic", "aria-hidden": "true" })]);
+  foldEnd.firstChild.innerHTML = ICONS.fold;
   fold.dataset.k = "o:*all";
-  fold.addEventListener("click", () => { mgAllOpen = !mgAllOpen; renderTracked(); });
+  [fold, foldEnd].forEach((b) => b.addEventListener("click", () => { mgAllOpen = !mgAllOpen; renderTracked(); }));
   $("mgAll").classList.toggle("open", mgAllOpen);
-  return [el("div", { class: "mg-ghead" }, [sel, fold]), ...(mgAllOpen ? [el("div", { class: "mg-accs mg-allaccs" }, accs.map((t) => accChip(t, ALL_SCOPE)))] : [])];
+  const find = mgAllFindEl();
+  if (find.value !== mgAllQ) find.value = mgAllQ;
+  mgAllBox = mgAllOpen ? el("div", { class: "mg-accs mg-allaccs" }, mgAllChips(accs)) : null;
+  return [el("div", { class: "mg-ghead" }, [sel, fold, find, foldEnd]), ...(mgAllBox ? [mgAllBox] : [])];
 }
 let mgAllOpen = false;   // 아래 '전체 계정'을 펼쳤는지(처음에는 접힘)
 
