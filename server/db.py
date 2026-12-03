@@ -220,7 +220,7 @@ CREATE TABLE IF NOT EXISTS item_views (
 ) WITHOUT ROWID;
 CREATE INDEX IF NOT EXISTS item_views_user ON item_views(user_id);
 """
-SCHEMA_VERSION = 12   # PRAGMA user_version. 한 번만 하면 되는 변환은 이 번호로 건너뜁니다.
+SCHEMA_VERSION = 13   # PRAGMA user_version. 한 번만 하면 되는 변환은 이 번호로 건너뜁니다.
 
 
 @contextmanager
@@ -497,6 +497,20 @@ def init_db():
             migrate_v11(db)
         if ver < 12:
             migrate_v12(db)
+        if ver < 13:
+            # 공지 계정을 임시(@SNSCollect_temp)에서 공식 계정으로 바꿈: 저장된 계정·그룹을 다시 검사해 예전 계정을 빼고 새 계정을 넣습니다
+            # (공지 그룹의 보기 방식·맨 위 표시는 그대로)
+            from groups import normalize
+            for uid, raw, graw in db.execute("SELECT user_id, tracked, groups FROM user_state").fetchall():
+                try:
+                    lst, grp = json.loads(raw or "[]"), json.loads(graw or "[]")
+                except ValueError:
+                    continue
+                if not isinstance(lst, list):
+                    continue
+                tracked, groups = normalize(lst, grp if isinstance(grp, list) and grp else None)
+                db.execute("UPDATE user_state SET tracked = ?, groups = ? WHERE user_id = ?",
+                           (json.dumps(tracked, ensure_ascii=False), json.dumps(groups, ensure_ascii=False), uid))
         for sql in REPORTS_INDEXES:
             db.execute(sql)
         if ver < SCHEMA_VERSION:

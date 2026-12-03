@@ -74,7 +74,7 @@ async function copyText(s) {
 
 const LABELS = { people: "사람별", youtube: "유튜브", x: "X", instagram: "인스타" };
 /* 오른쪽 "현재 작업" 카드 아래 표시되는 정보 — 여기서 바꾸면 됩니다 */
-const WEB_VERSION = "v519";
+const WEB_VERSION = "v520";
 // 브라우저가 예전 index.html(예전 ?v=)을 쓰고 있으면 화면 뼈대와 새 JS가 짝이 안 맞아 일부 화면이 빕니다.
 // 이 파일이 예전 버전 주소로 불렸으면 한 번만 새로고침해서 새 index.html을 받습니다(같은 버전으로는 다시 하지 않음).
 (() => {
@@ -121,7 +121,7 @@ const MAX_TRACKED = 30;   // 공지 계정은 세지 않음
 // 공지 그룹(서버 notice.py와 같음): 모든 사용자에게 들어 있는 운영 공지 계정(유튜브·X·인스타 하나씩). 지울 수 없고 그룹은 '공지' 고정.
 // 보기 방식 nmode: off 완전 숨김 / new 새 공지가 있을 때만 홈에 표시(읽으면 숨김) / always 상시 표시. ntop: 홈 맨 위에
 const NOTICE_GROUP = "공지";
-const NOTICE_IDS = new Set(["youtube:snscollect_temp", "x:snscollect_temp", "instagram:snscollect_temp"]);
+const NOTICE_IDS = new Set(["youtube:snscollect_official", "x:snscofficial", "instagram:snscollect_official"]);
 const isNotice = (t) => !!t && NOTICE_IDS.has(t.id);
 /* ---------- 확인한 글 기록(이어보기) : 연 글을 기록하고, 로그인 중이면 계정에도 저장합니다 ---------- */
 const seen = new Set();

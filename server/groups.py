@@ -18,7 +18,7 @@
 import re
 import secrets
 
-from notice import NOTICE_ACCTS, NOTICE_DAYS, NOTICE_GROUP, NOTICE_IDS, NOTICE_MODES, with_notice
+from notice import NOTICE_ACCTS, NOTICE_DAYS, NOTICE_GROUP, NOTICE_IDS, NOTICE_MODES, OLD_NOTICE_IDS, with_notice
 
 PLATFORMS = ("youtube", "x", "instagram")
 YT_KINDS = ("video", "short", "post")   # 유튜브 채널의 일반 영상 / 쇼츠 / 게시물 탭
@@ -60,7 +60,7 @@ def clean_accounts(lst: list, legacy: bool = False) -> list:
         if not isinstance(t, dict) or t.get("platform") not in PLATFORMS:
             continue
         tid = t.get("id")
-        if not isinstance(tid, str) or len(tid) > 200 or tid in have:
+        if not isinstance(tid, str) or len(tid) > 200 or tid in have or tid in OLD_NOTICE_IDS:   # 예전 임시 공지 계정은 버림
             continue
         have.add(tid)
         if tid in notice:
