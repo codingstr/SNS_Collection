@@ -553,6 +553,7 @@ $("navAdmin").addEventListener("click", () => { goPage("admin"); window.scrollTo
   const updateSoon = () => { if (!upRaf) upRaf = requestAnimationFrame(() => { upRaf = 0; update(); }); }; // 한 프레임에 한 번만
   ["grid", "setPanel", "trackPanel", "adminPanel", "communityPanel"].forEach((i) => { const e = document.getElementById(i); if (e) e.addEventListener("scroll", () => { updateSoon(); showBar(); }, { passive: true }); });
   window.addEventListener("resize", updateSoon);
+  window.addEventListener("scroll", updateSoon, { passive: true });   // 낮은 창에서 페이지 전체가 스크롤될 때(.vfloor) 자리를 따라감
   new MutationObserver(updateSoon).observe(document.body, { childList: true, subtree: true, attributes: true, attributeFilter: ["hidden", "style", "class"] });
   setInterval(update, 800);
   update();
@@ -694,6 +695,57 @@ $("navAdmin").addEventListener("click", () => { goPage("admin"); window.scrollTo
   q();
 })();
 
+/* ---------- 낮은 창: 최소 높이(넓은 화면, bento.css '낮은 창(v513)') ----------
+   ① 왼쪽 레일: 마지막 메뉴 버튼(관리자는 '관리'까지) 아래 + 여백 + 화이트/다크 스위치부터 아래 끝까지(스위치·계정 버튼은 아래에 붙어 있음)
+   ② 홈·즐겨찾기 오른쪽 열: 그룹 목록이 계정(그룹) 한 줄만 보이는 높이 + 현재 작업 카드의 최소 높이
+   둘 중 큰 높이보다 창이 낮으면 화면을 그 높이로 그리고(html.vfloor, --vh) 아래로 잘린 부분은 페이지 스크롤로 봅니다. */
+(() => {
+  const root = document.documentElement, lay = document.querySelector(".layout"), nav = document.querySelector(".navbtns");
+  const ts = $("themeSwitch"), sp = $("sidePeople"), wc = $("workCard");
+  if (!lay || !nav || !ts) return;
+  const GAP = 12;   // 마지막 메뉴 버튼과 스위치 사이에 남길 틈
+  let raf = 0, cur = 0;
+  const shown = (e) => !!e && !e.hidden && e.getClientRects().length > 0 && e.getBoundingClientRect().height > 0;
+  const top = (e) => e.getBoundingClientRect().top + window.scrollY, bottom = (e) => e.getBoundingClientRect().bottom + window.scrollY;
+  const need = () => {
+    const H = cur || window.innerHeight;   // 지금 화면 높이(아래에 붙은 것들의 기준)
+    let n = 0;
+    const btns = [...nav.children].filter(shown);
+    if (btns.length && shown(ts)) n = Math.max(n, bottom(btns[btns.length - 1]) + GAP + (H - top(ts)));
+    // 그룹 목록이 없을 때도(hidden) '그룹 목록이 없습니다' 상자는 그려지므로 그 높이를 씁니다
+    const spOn = !!sp && sp.getClientRects().length > 0 && sp.getBoundingClientRect().height > 0;
+    if (spOn && sp.hidden && shown(wc)) {
+      const gap = parseFloat(getComputedStyle(lay).rowGap) || 0, ws = getComputedStyle(wc);
+      n = Math.max(n, top(sp) + sp.offsetHeight + gap + (parseFloat(ws.minHeight) || 0) + (parseFloat(ws.marginTop) || 0) + (H - bottom(lay)));
+    } else if (spOn && shown(wc) && sp.closest(".layout") === lay) {
+      const cs = getComputedStyle(sp), first = sp.querySelector(".pbar > button");
+      let list = (parseFloat(cs.paddingTop) || 0) + (parseFloat(cs.paddingBottom) || 0) + (parseFloat(cs.borderTopWidth) || 0) + (parseFloat(cs.borderBottomWidth) || 0);
+      const head = sp.querySelector(":scope > .pb-head");
+      if (head && shown(head)) list += head.offsetHeight + (parseFloat(cs.rowGap) || 0);
+      if (first) { const pc = getComputedStyle(first.parentElement); list += first.offsetHeight + (parseFloat(pc.paddingTop) || 0) + (parseFloat(pc.paddingBottom) || 0); }
+      const ws = getComputedStyle(wc), gap = parseFloat(getComputedStyle(lay).rowGap) || 0;
+      const card = (parseFloat(ws.minHeight) || 0) + (parseFloat(ws.marginTop) || 0);
+      n = Math.max(n, top(sp) + list + gap + card + (H - bottom(lay)));
+    }
+    return Math.ceil(n);
+  };
+  const fit = () => {
+    raf = 0;
+    const was = cur;
+    const n = window.innerWidth >= 861 ? need() : 0;
+    cur = n > window.innerHeight ? n : 0;
+    if (cur) { root.classList.add("vfloor"); root.style.setProperty("--vh", cur + "px"); }
+    else { root.classList.remove("vfloor"); root.style.removeProperty("--vh"); }
+    if (!!was !== !!cur || (was && cur && Math.abs(was - cur) > 1)) window.dispatchEvent(new Event("resize"));   // 레일·버튼 줄·스크롤바 자리를 다시 맞춤
+  };
+  const q = () => { if (!raf) raf = requestAnimationFrame(fit); setTimeout(() => { if (raf) { cancelAnimationFrame(raf); fit(); } }, 200); };
+  window.addEventListener("resize", () => { if (!raf) q(); });
+  new MutationObserver(q).observe(nav, { subtree: true, attributes: true, attributeFilter: ["hidden"] });
+  if (sp) new MutationObserver(q).observe(sp, { childList: true, subtree: true, attributes: true, attributeFilter: ["hidden"] });
+  new MutationObserver(q).observe(document.body, { subtree: true, attributes: true, attributeFilter: ["hidden"] });
+  q();
+})();
+
 // 오른쪽 열 맨 아래의 "현재 작업" 카드 바로 위에, 상단 버튼 줄(.toolbar)이 붙어 보이도록 위치를 맞춥니다(넓은 화면에서만).
 (() => {
   const tb = document.querySelector("header .toolbar"), wc = document.getElementById("workCard"), lay = document.querySelector(".layout");
@@ -739,21 +791,21 @@ $("navAdmin").addEventListener("click", () => { goPage("admin"); window.scrollTo
   const hole = root.querySelector(".tour-hole"), tip = root.querySelector(".tour-tip");
   const $q = (s) => root.querySelector(s);
   const STEPS = [
-    { t: "SNS 모아보기에 오신 걸 환영해요", d: "인스타그램·X·유튜브의 새 글을 한곳에 모아 봅니다. 화면을 하나씩 짚어 드릴게요." },
-    { sel: [".sbox"], t: "글 검색창", d: "글 제목·내용·작성자·매체·그룹 이름으로 모아 둔 글을 바로 검색합니다. 홈·즐겨찾기에서는 아래 글 목록을 거르고, 다른 화면에서는 검색창 아래에 결과를 보여 줘요(Esc로 닫고, 한 번 더 누르면 검색어를 지워요). 왼쪽 동그라미는 검색할 매체(인스타·X·유튜브)를 고르는 버튼이에요." },
-    { sel: ["#sGo"], t: "계정 찾기", d: "누르면 계정 찾기 창이 열려요. 이름·@아이디·프로필 주소를 적고 Enter를 누르면 고른 매체에서 계정을 찾아 추적 목록에 추가할 수 있어요." },
-    { sel: ["#empty:not([hidden])", "#grid:not([hidden])"], t: "글이 모이는 곳", d: "추적 중인 계정의 새 글이 여기에 모입니다. 카드를 누르면 바로 열어 볼 수 있어요." },
-    { sel: ["#storyBar"], t: "그룹 고르기", d: "같은 사람의 인스타·X·유튜브 계정을 한 그룹으로 만들어 두면 한 사람으로 모아 봅니다. 동그라미를 눌러 보고 싶은 그룹을 여러 개 고를 수 있어요. 맨 앞 칸은 동그라미를 누르면 고른 것을 모두 풀어 전체를 보고, 그 아래 이름을 누르면 보기 기준(사람별·유튜브·X·인스타)을 바꿔요. 빨간 점은 안 읽은 글이 있다는 뜻이에요. 빠르게 두 번 누르면 안 읽은 글을 오래된 것부터 차례로 열고, 우클릭(휴대폰은 길게 누르기)하면 그 그룹의 글을 모두 읽음으로 표시해요(바로 되돌릴 수 있어요)." },
-    { sel: ["#sidePeople:not([hidden])"], t: "그룹 목록", d: "지금 보이는 그룹과 글 수예요(매체 탭에서는 그 매체 글만 셉니다). 이름을 누르면 그 그룹 줄로 바로 내려가요." },
-    { sel: ["#tabs"], t: "매체별 보기", d: "인스타·X·유튜브 버튼으로 매체별 글만 모아 볼 수 있습니다. 숫자는 글 개수예요." },
-    { sel: ["#workCard", "header .toolbar"], t: "수집 켜기·최신화", d: "매체 아이콘을 누르면 그 매체 수집을 켜고 끕니다(회색이면 서버 테스트 계정 로그인이 필요해 관리자에게 알려 주세요). 동그란 버튼은 '지금 최신화'이고, 수집 중에 두 번 누르면 멈춥니다." },
-    { sel: ["#brand"], t: "로고", d: "어느 화면에서든 로고를 누르면 처음 홈 화면(전체 글)으로 돌아옵니다." },
-    { sel: ["#navHome"], t: "홈", d: "추적 중인 모든 계정의 글을 한꺼번에 보는 기본 화면이에요." },
-    { sel: ["#navFav"], t: "즐겨찾기", d: "☆를 눌러 둔 사람의 글만 모아서 봅니다." },
-    { sel: ["#navCommunity"], t: "커뮤니티", d: "모든 사용자가 같이 쓰는 게시판이에요. 그룹마다 커뮤니티가 있고, 글에 계정을 태그하면 그 계정을 추적하는 사람들의 그룹 커뮤니티에 함께 보입니다. 홈의 그룹 이름 옆 말풍선 버튼으로도 갈 수 있어요." },
-    { sel: ["#navManage"], t: "추적 계정 관리", d: "그룹별 카드에서 계정을 골라 가져올 기간·그룹을 정하거나, 숨기거나 제거하는 화면이에요. 그룹 이름을 누르면 그 그룹의 계정이 한꺼번에 골라져요. 숨긴 그룹은 홈에 안 나오고 글도 모으지 않아요. 계정 추가는 위쪽 검색창에서 해요." },
-    { sel: ["#themeSwitch"], pad: 6, t: "화이트/다크 모드", d: "처음에는 기기 설정(화이트/다크)을 따라요. 누르면 밝은 화면과 어두운 화면 중 하나로 고정되고, 우클릭(휴대폰·태블릿은 길게 누르기)하면 다시 기기 설정을 따라요. 동그라미가 위에 있으면 화이트(동그라미 안에 해), 아래에 있으면 다크(달)이고, 기기 설정을 따르는 중에는 동그라미 속이 비어 보여요." },
-    { sel: ["#connAcct"], t: "계정 메뉴", d: "계정 관리(비밀번호 변경·계정 삭제), 사용 설명 다시 보기(지금 보는 이 안내), 수집한 글 모두 삭제, 로그아웃이 들어 있어요." },
+    { t: "SNS 모아보기에 오신 걸 환영합니다", d: "유튜브·X·인스타그램의 새로운 글을 이곳에서 모두 볼 수 있습니다." },
+    { sel: [".sbox"], t: "검색창", d: "글 제목·내용·작성자·매체·그룹 이름으로 모아 둔 글을 검색합니다. 홈·즐겨찾기에서는 검색 결과를 바로 보여주고, 다른 화면에서는 검색창 아래에 결과를 띄워 줍니다(Esc로 닫고, 한 번 더 누르면 검색어를 지웁니다). 왼쪽의 원 모양 아이콘을 클릭해 검색할 매체(유튜브·X·인스타)를 고를 수 있습니다." },
+    { sel: ["#sGo"], t: "계정 찾기", d: "누르면 계정 찾기 창이 열립니다. 이름·@아이디·프로필 주소를 적고 Enter를 누르면 선택한 매체에서 계정을 찾아 추적 목록에 추가할 수 있습니다." },
+    { sel: ["#empty:not([hidden])", "#grid:not([hidden])"], t: "글이 모이는 곳", d: "추적 중인 계정의 새 글이 이곳에 모입니다. 카드를 클릭하여 게시물을 바로 열어 볼 수 있습니다." },
+    { sel: ["#storyBar"], t: "그룹 선택하기", d: "동일 인물의 유튜브·X·인스타 계정을 하나의 그룹으로 만들 수 있습니다. 그룹 아이콘을 눌러 보고 싶은 그룹을 여러 개 선택할 수 있습니다.\n맨 앞의 원 모양 아이콘을 클릭하면 선택을 해제하여 전체를 보고, 그 아래 이름을 클릭하면 보기 기준(사람별·유튜브·X·인스타)을 변경합니다. 읽지 않은 글이 있는 그룹은 빨간 점으로 표시됩니다. 해당 그룹을 더블클릭하면 읽지 않은 글을 오래된 것부터 차례로 열고, 우클릭(모바일은 길게 누르기)하면 해당 그룹의 글을 모두 읽음으로 표시합니다(바로 되돌릴 수 있습니다)." },
+    { sel: ["#sidePeople:not([hidden])"], t: "그룹 목록", d: "현재 보이는 그룹과 게시물의 수입니다(매체 탭에서는 해당 매체의 게시물 개수만 표시합니다). 클릭하면 해당 그룹이 있는 줄로 바로 갑니다." },
+    { sel: ["#tabs"], t: "매체별 보기", d: "각 매체별 게시물만 모아 볼 수 있습니다. 숫자는 게시물 수입니다." },
+    { sel: ["#workCard", "header .toolbar"], t: "수집 켜기·최신화", d: "매체 아이콘을 누르면 해당 매체의 수집을 켜고 끕니다(회색으로 보인다면 서버 계정 로그인이 필요하므로 관리자에게 문의하십시오). 수집 도중에 '지금 최신화' 버튼을 더블클릭하면 수집을 중지합니다." },
+    { sel: ["#brand"], t: "로고", d: "어느 화면에 있든 로고를 클릭해 홈 화면으로 돌아갈 수 있습니다." },
+    { sel: ["#navHome"], t: "홈", d: "추적 중인 모든 계정의 글을 한꺼번에 보는 기본 화면입니다." },
+    { sel: ["#navFav"], t: "즐겨찾기", d: "☆를 눌러 둔 그룹의 글만 모아서 봅니다." },
+    { sel: ["#navCommunity"], t: "커뮤니티", d: "모든 사용자가 함께 쓰는 게시판입니다. 그룹마다 커뮤니티가 있고, 글에 계정을 태그하면 그 계정을 추적하는 사용자들의 그룹 커뮤니티에도 함께 보입니다. 홈의 그룹 이름 옆 말풍선 버튼으로도 이동할 수 있습니다." },
+    { sel: ["#navManage"], t: "추적 계정 관리", d: "추적 중인 계정을 선택해 가져올 기간·그룹을 정하거나, 숨기거나 제거하는 화면입니다. 그룹 이름을 클릭하면 그 그룹의 계정을 한꺼번에 선택합니다. 숨긴 그룹은 홈에 보이지 않고 글도 모으지 않습니다. 계정 추가는 위쪽의 계정 찾기에서 할 수 있습니다." },
+    { sel: ["#themeSwitch"], pad: 6, t: "화이트/다크 모드", d: "처음에는 기기 설정을 따릅니다. 클릭하여 밝은 화면(해)과 어두운 화면(달)을 고정하고, 우클릭(모바일·태블릿은 길게 누르기)하면 기기 설정(테두리만 있는 원 안에 해/달)을 따릅니다." },
+    { sel: ["#connAcct"], t: "계정 메뉴", d: "계정 관리(비밀번호 변경·계정 삭제), 사용 설명 다시 보기(지금 보고 계신 이 안내), 수집한 글 모두 삭제, 로그아웃이 가능합니다." },
   ];
   const NEW_KEY = "snsTourNew";   // 방금 가입한 아이디
   let list = [], idx = 0;
@@ -769,11 +821,13 @@ $("navAdmin").addEventListener("click", () => { goPage("admin"); window.scrollTo
   function show() {
     const st = list[idx], r = rectOf(st), PAD = st.pad || 0, M = 12; // 밝은 부분은 대상에 딱 맞게(여백 없음)
     const vw = window.innerWidth, vh = window.innerHeight;
-    $q(".tour-step").textContent = idx + 1 + " / " + list.length;
+    // 번호는 지금 보이는 단계만 셉니다(안내 도중 서버 연결이 잠깐 끊겨 메뉴 버튼이 숨는 등으로 건너뛰는 단계가 생겨도 11 → 14처럼 튀지 않게)
+    const live = list.filter((s) => s === st || rectOf(s) !== undefined), pos = live.indexOf(st), last = pos === live.length - 1;
+    $q(".tour-step").textContent = pos + 1 + " / " + live.length;
     $q(".tour-title").textContent = st.t; $q(".tour-text").textContent = st.d;
-    $q("#tourPrev").disabled = idx === 0;
-    $q("#tourNext").textContent = idx === list.length - 1 ? "완료" : "다음";
-    $q("#tourSkip").hidden = idx === list.length - 1;
+    $q("#tourPrev").disabled = pos === 0;
+    $q("#tourNext").textContent = last ? "완료" : "다음";
+    $q("#tourSkip").hidden = last;
     const tw = tip.offsetWidth, th = tip.offsetHeight;
     if (!r) {
       hole.classList.add("none"); hole.style.clipPath = "none"; tip.dataset.side = "";
