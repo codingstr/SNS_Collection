@@ -72,7 +72,7 @@ async function copyText(s) {
 
 const LABELS = { people: "사람별", youtube: "유튜브", x: "X", instagram: "인스타" };
 /* 오른쪽 카드 아래 정보 (버전·팀) */
-const WEB_VERSION = "v523";
+const WEB_VERSION = "v524";
 // 예전 index.html로 불렸으면 한 번만 새로고침
 (() => {
   const s = document.currentScript;

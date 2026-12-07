@@ -165,13 +165,13 @@ function cmPaintBadges() {
   if (n) nc.dataset.badge = n > 99 ? "99+" : String(n);
   else if (cmBadge.newPosts && page !== "community") nc.dataset.badge = "";
   else delete nc.dataset.badge;
-  nc.title = "모든 사용자가 같이 보는 게시판" + (n ? " · 안 읽은 알림 " + n + "개" : cmBadge.newPosts ? " · 새 글 있음" : "");
+  nc.dataset.tip = "커뮤니티" + (n ? " · 안 읽은 알림 " + n + "개" : cmBadge.newPosts ? " · 새 글 있음" : "");   // 왼쪽 메뉴 말풍선(ui.js)
   const bell = $("cmBell");
   bell.classList.toggle("has", n > 0);
   bell.querySelector(".n").textContent = n ? (n > 99 ? "99+" : String(n)) : "";
   bell.setAttribute("aria-label", "알림" + (n ? " " + n + "개 안 읽음" : ""));
   if (cmBadge.reports) na.dataset.badge = String(cmBadge.reports); else delete na.dataset.badge;
-  na.title = "관리(관리자 전용)" + (cmBadge.reports ? " · 처리할 신고 " + cmBadge.reports + "건" : "");
+  na.dataset.tip = "관리자" + (cmBadge.reports ? " · 처리할 신고 " + cmBadge.reports + "건" : "");
   if (typeof adPaintCommTab === "function") adPaintCommTab();
 }
 

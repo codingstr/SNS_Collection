@@ -1,7 +1,7 @@
 /* ---------- 계정 (/api/auth) ---------- */
 let sess = "";
 // 계정 버튼: 아이디 첫 글자
-function setAvatarWho(uid) { $("avLetter").textContent = (uid || "?").slice(0, 1).toUpperCase(); $("menuWho").textContent = uid; $("connAcct").title = uid; }
+function setAvatarWho(uid) { $("avLetter").textContent = (uid || "?").slice(0, 1).toUpperCase(); $("menuWho").textContent = uid; }
 try { sess = localStorage.getItem("snsSess") || ""; } catch (e) {}
 async function api(action, body) {
   const r = await apiPost("/api/auth", Object.assign({ action, session: sess }, body || {}));

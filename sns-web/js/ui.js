@@ -959,3 +959,30 @@ $("navAdmin").addEventListener("click", () => { goPage("admin"); window.scrollTo
     cur.scrollBy({ left: (e.deltaMode === 1 ? d * 40 : d) * 2, behavior: "auto" });
   }, { passive: false });
 })();
+
+/* 왼쪽 메뉴 말풍선: 마우스를 올리면 메뉴 이름(data-tip)을 버튼 오른쪽에 */
+(() => {
+  const tip = document.createElement("div");
+  tip.className = "railtip"; tip.hidden = true; tip.setAttribute("aria-hidden", "true");
+  document.body.append(tip);
+  const hide = () => { tip.hidden = true; };
+  const show = (b) => {
+    tip.textContent = b.dataset.tip; tip.hidden = false;
+    const r = b.getBoundingClientRect(), w = tip.offsetWidth, h = tip.offsetHeight;
+    let x = r.right + 12, y = r.top + (r.height - h) / 2;
+    // 오른쪽에 자리가 없으면(좁은 화면의 가로 메뉴) 아래, 아래도 없으면 위
+    if (x + w > innerWidth - 8) {
+      x = Math.max(8, Math.min(r.left + (r.width - w) / 2, innerWidth - w - 8));
+      y = r.bottom + 8 + h > innerHeight - 8 ? r.top - h - 8 : r.bottom + 8;
+    }
+    tip.style.left = Math.round(x) + "px"; tip.style.top = Math.round(y) + "px";
+  };
+  document.querySelectorAll("header [data-tip]").forEach((b) => {
+    b.addEventListener("pointerenter", (e) => { if (e.pointerType === "mouse") show(b); });   // 터치는 안 띄움
+    b.addEventListener("pointerleave", hide);
+    b.addEventListener("focus", () => { if (b.matches(":focus-visible")) show(b); });   // 키보드로 옮겨 왔을 때
+    b.addEventListener("blur", hide);
+    b.addEventListener("click", hide);
+  });
+  addEventListener("resize", hide);
+})();
